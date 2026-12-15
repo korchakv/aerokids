@@ -850,7 +850,7 @@ class PaymentRefundCreate(BaseModel):
     amount_minor: int = Field(gt=0)
     note: str = Field(min_length=2, max_length=300)
     occurred_at: datetime | None = None
-    reduce_charge: bool = True
+    reduce_charge: bool = False
 
 
 class PaymentAdjustmentCreate(BaseModel):
