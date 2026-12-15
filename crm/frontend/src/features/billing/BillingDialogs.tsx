@@ -212,7 +212,7 @@ export function BillingDialogs({
         <label>{paymentActionType === "refund" ? "Причина повернення" : paymentActionType === "adjustment" ? "Причина коригування" : "Коментар"}<textarea value={paymentActionReason} onChange={(event) => onPaymentActionReasonChange(event.target.value)} placeholder={paymentActionType === "refund" ? "Наприклад: перерахунок за невикористані заняття" : "Необов’язково"} /></label>
         {paymentActionType === "refund" && <>
           <div className="formNotice">За замовчуванням фіксуємо повернення грошей, але не змінюємо початкову вартість абонемента. Увімкніть опцію лише тоді, коли потрібно також зменшити саме нарахування.</div>
-          <label className="checkboxField"><input type="checkbox" checked={paymentActionReduceCharge} onChange={(event) => onPaymentActionReduceChargeChange(event.target.checked)} /> Одночасно зменшити суму нарахування на суму повернення</label>
+          <label className="toggleRow"><input type="checkbox" checked={paymentActionReduceCharge} onChange={(event) => onPaymentActionReduceChargeChange(event.target.checked)} /><span>Одночасно зменшити суму нарахування на суму повернення<small>Не позначайте для повернення дубльованого платежу — початкова вартість абонемента має залишитися незмінною.</small></span></label>
         </>}
         <button className="primary full" disabled={paymentActionSaving || !paymentActionAmount} onClick={() => void onSubmitPaymentAction()}>{paymentActionSaving ? "Зберігаємо…" : "Підтвердити"}</button>
       </div>
