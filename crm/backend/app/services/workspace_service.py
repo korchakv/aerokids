@@ -758,10 +758,33 @@ def paginate_student_overview(
                 if subscription.status == SubscriptionStatus.ACTIVE and subscription.starts_on > today
             ]
             selected = (
-                current_candidates[0] if current_candidates
-                else min(upcoming_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
-                or (student_subscriptions[0] if student_subscriptions else None)
+                max(current_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
+                or min(upcoming_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
+                or max(student_subscriptions, key=lambda row: (row.starts_on, row.created_at), default=None)
             )
+            previous_period = None
+            if selected is not None:
+                previous_candidates = [
+                    subscription for subscription in student_subscriptions
+                    if subscription.id != selected.id
+                    and subscription.status != SubscriptionStatus.CANCELLED
+                    and subscription.ends_on is not None
+                    and subscription.ends_on < today
+                    and subscription.starts_on < selected.starts_on
+                ]
+                previous_subscription = max(
+                    previous_candidates,
+                    key=lambda row: (row.ends_on, row.starts_on, row.created_at),
+                    default=None,
+                )
+                if previous_subscription is not None:
+                    previous_period = {
+                        "starts_on": previous_subscription.starts_on,
+                        "ends_on": previous_subscription.ends_on,
+                        "used_lessons": usage_by_subscription.get(previous_subscription.id, 0),
+                        "lessons_included": previous_subscription.lessons_included,
+                        "status": "expired",
+                    }
 
             student_payments = payments_by_student.get(student_id, [])
             pending_dates = [
@@ -773,6 +796,10 @@ def paginate_student_overview(
                     "paid_lessons": None,
                     "lessons_used": None,
                     "lessons_included": None,
+                    "subscription_starts_on": None,
+                    "subscription_ends_on": None,
+                    "subscription_status": None,
+                    "previous_period": None,
                     "next_due_date": min(pending_dates, default=None),
                 }
                 continue
@@ -801,6 +828,10 @@ def paginate_student_overview(
                 "paid_lessons": paid_lessons,
                 "lessons_used": used,
                 "lessons_included": included,
+                "subscription_starts_on": selected.starts_on,
+                "subscription_ends_on": selected.ends_on,
+                "subscription_status": selected.status.value,
+                "previous_period": previous_period,
                 "next_due_date": min(pending_dates, default=None),
             }
     return {"items": items, "total": total, "limit": limit, "offset": offset}
