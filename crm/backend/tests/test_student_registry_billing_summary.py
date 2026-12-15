@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 
@@ -72,13 +72,18 @@ def test_student_registry_shows_upcoming_period_and_previous_usage(client):
     assert student.status_code == 201, student.text
     student_id = student.json()["id"]
 
-    group_response = client.post("/groups/form", headers=headers, json={
+    active = client.patch(
+        f"/students/{student_id}/status",
+        headers=headers,
+        json={"student_status": "active"},
+    )
+    assert active.status_code == 200, active.text
+    group_response = client.post("/groups", headers=headers, json={
         "name": "Period History Group",
         "capacity": 8,
-        "student_ids": [student_id],
     })
     assert group_response.status_code == 201, group_response.text
-    group_id = group_response.json()["group"]["id"]
+    group_id = group_response.json()["id"]
 
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "8 занять / 30 днів",
@@ -89,10 +94,16 @@ def test_student_registry_shows_upcoming_period_and_previous_usage(client):
     assert plan.status_code == 201, plan.text
     today = datetime.now(ZoneInfo("Europe/Kyiv")).date()
     old_start = today - timedelta(days=40)
+    enrollment = client.post("/enrollments", headers=headers, json={
+        "student_id": student_id,
+        "group_id": group_id,
+        "started_at": old_start.isoformat(),
+    })
+    assert enrollment.status_code == 201, enrollment.text
     old_session_date = old_start + timedelta(days=5)
     old_session = client.post("/lesson-sessions", headers=headers, json={
         "group_id": group_id,
-        "starts_at": f"{old_session_date.isoformat()}T17:00:00+02:00",
+        "starts_at": datetime.combine(old_session_date, time(17), tzinfo=ZoneInfo("Europe/Kyiv")).isoformat(),
     })
     assert old_session.status_code == 201, old_session.text
 
