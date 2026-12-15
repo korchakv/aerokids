@@ -51,12 +51,14 @@ type BillingDialogsProps = {
   paymentActionType: PaymentActionType | null;
   paymentActionAmount: string;
   paymentActionReason: string;
+  paymentActionReduceCharge: boolean;
   paymentActionMethod: PaymentMethod;
   paymentAdjustmentDirection: AdjustmentDirection;
   paymentActionSaving: boolean;
   onClosePaymentAction: () => void;
   onPaymentActionAmountChange: (value: string) => void;
   onPaymentActionReasonChange: (value: string) => void;
+  onPaymentActionReduceChargeChange: (value: boolean) => void;
   onPaymentActionMethodChange: (value: PaymentMethod) => void;
   onPaymentAdjustmentDirectionChange: (value: AdjustmentDirection) => void;
   onSubmitPaymentAction: () => void | Promise<void>;
@@ -128,12 +130,14 @@ export function BillingDialogs({
   paymentActionType,
   paymentActionAmount,
   paymentActionReason,
+  paymentActionReduceCharge,
   paymentActionMethod,
   paymentAdjustmentDirection,
   paymentActionSaving,
   onClosePaymentAction,
   onPaymentActionAmountChange,
   onPaymentActionReasonChange,
+  onPaymentActionReduceChargeChange,
   onPaymentActionMethodChange,
   onPaymentAdjustmentDirectionChange,
   onSubmitPaymentAction,
@@ -206,7 +210,10 @@ export function BillingDialogs({
         {paymentActionType === "partial" && <label>Спосіб<select value={paymentActionMethod} onChange={(event) => onPaymentActionMethodChange(event.target.value as PaymentMethod)}><option value="card">Картка</option><option value="cash">Готівка</option><option value="bank">Переказ</option></select></label>}
         {paymentActionType === "adjustment" && <label>Тип коригування<select value={paymentAdjustmentDirection} onChange={(event) => onPaymentAdjustmentDirectionChange(event.target.value as AdjustmentDirection)}><option value="decrease">Зменшити нарахування</option><option value="increase">Збільшити нарахування</option></select></label>}
         <label>{paymentActionType === "refund" ? "Причина повернення" : paymentActionType === "adjustment" ? "Причина коригування" : "Коментар"}<textarea value={paymentActionReason} onChange={(event) => onPaymentActionReasonChange(event.target.value)} placeholder={paymentActionType === "refund" ? "Наприклад: перерахунок за невикористані заняття" : "Необов’язково"} /></label>
-        {paymentActionType === "refund" && <div className="formNotice">Повернення одночасно зменшує суму нарахування на цю ж величину, тому після коректного повернення новий борг автоматично не виникає.</div>}
+        {paymentActionType === "refund" && <>
+          <div className="formNotice">За замовчуванням фіксуємо повернення грошей, але не змінюємо початкову вартість абонемента. Увімкніть опцію лише тоді, коли потрібно також зменшити саме нарахування.</div>
+          <label className="checkboxField"><input type="checkbox" checked={paymentActionReduceCharge} onChange={(event) => onPaymentActionReduceChargeChange(event.target.checked)} /> Одночасно зменшити суму нарахування на суму повернення</label>
+        </>}
         <button className="primary full" disabled={paymentActionSaving || !paymentActionAmount} onClick={() => void onSubmitPaymentAction()}>{paymentActionSaving ? "Зберігаємо…" : "Підтвердити"}</button>
       </div>
     </div>}
