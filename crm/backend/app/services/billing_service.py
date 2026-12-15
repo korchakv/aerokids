@@ -1300,7 +1300,7 @@ def refund_payment(
     amount_minor: int,
     note: str,
     occurred_at: datetime | None = None,
-    reduce_charge: bool = True,
+    reduce_charge: bool = False,
     actor_user_id: UUID | None = None,
 ) -> Payment:
     payment = scoped_get(db, Payment, org_id, payment_id)

@@ -106,6 +106,16 @@ export type WorkspaceStudent = {
     paid_lessons: number | null;
     lessons_used: number | null;
     lessons_included: number | null;
+    subscription_starts_on?: string | null;
+    subscription_ends_on?: string | null;
+    subscription_status?: "active" | "paused" | "expired" | "cancelled" | null;
+    previous_period?: {
+      starts_on: string;
+      ends_on: string | null;
+      used_lessons: number;
+      lessons_included: number | null;
+      status: "expired";
+    } | null;
     next_due_date: string | null;
   } | null;
 };

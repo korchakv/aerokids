@@ -261,6 +261,7 @@ function App() {
   const [paymentActionType, setPaymentActionType] = useState<"partial" | "refund" | "adjustment" | null>(null);
   const [paymentActionAmount, setPaymentActionAmount] = useState("");
   const [paymentActionReason, setPaymentActionReason] = useState("");
+  const [paymentActionReduceCharge, setPaymentActionReduceCharge] = useState(false);
   const [paymentActionMethod, setPaymentActionMethod] = useState<"cash" | "card" | "bank">("card");
   const [paymentAdjustmentDirection, setPaymentAdjustmentDirection] = useState<"decrease" | "increase">("decrease");
   const [paymentActionSaving, setPaymentActionSaving] = useState(false);
@@ -2610,6 +2611,7 @@ function App() {
     setPaymentActionId(payment.id);
     setPaymentActionType(type);
     setPaymentActionReason("");
+    setPaymentActionReduceCharge(false);
     setPaymentAdjustmentDirection("decrease");
     const maxAmount = type === "refund"
       ? Math.max(0, payment.paidAmount - payment.refundedAmount)
@@ -2640,7 +2642,7 @@ function App() {
         await apiPost(`/payments/${paymentActionId}/refunds`, {
           amount_minor,
           note: paymentActionReason.trim() || "Повернення коштів",
-          reduce_charge: true,
+          reduce_charge: paymentActionReduceCharge,
         }, session);
       } else {
         await apiPost(`/payments/${paymentActionId}/adjustments`, {
@@ -3962,12 +3964,14 @@ function App() {
         paymentActionType={paymentActionType}
         paymentActionAmount={paymentActionAmount}
         paymentActionReason={paymentActionReason}
+        paymentActionReduceCharge={paymentActionReduceCharge}
         paymentActionMethod={paymentActionMethod}
         paymentAdjustmentDirection={paymentAdjustmentDirection}
         paymentActionSaving={paymentActionSaving}
         onClosePaymentAction={() => { setPaymentActionId(null); setPaymentActionType(null); }}
         onPaymentActionAmountChange={setPaymentActionAmount}
         onPaymentActionReasonChange={setPaymentActionReason}
+        onPaymentActionReduceChargeChange={setPaymentActionReduceCharge}
         onPaymentActionMethodChange={setPaymentActionMethod}
         onPaymentAdjustmentDirectionChange={setPaymentAdjustmentDirection}
         onSubmitPaymentAction={submitPaymentAction}
