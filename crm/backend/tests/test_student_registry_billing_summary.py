@@ -1,4 +1,5 @@
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 
 def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
@@ -42,6 +43,10 @@ def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
         "paid_lessons": 0,
         "lessons_used": 0,
         "lessons_included": 8,
+        "subscription_starts_on": date.today().isoformat(),
+        "subscription_ends_on": (date.today() + timedelta(days=29)).isoformat(),
+        "subscription_status": "active",
+        "previous_period": None,
         "next_due_date": due_date,
     }
 
@@ -51,3 +56,88 @@ def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
     row_after_payment = next(item for item in page_after_payment.json()["items"] if item["student_id"] == student_id)
     assert row_after_payment["billing"]["paid_lessons"] == 8
     assert row_after_payment["billing"]["next_due_date"] is None
+
+
+def test_student_registry_shows_upcoming_period_and_previous_usage(client):
+    organization = client.post("/organizations", json={
+        "name": "Period History School",
+        "slug": "period-history-school",
+    })
+    assert organization.status_code == 201, organization.text
+    headers = {"X-Organization-Id": organization.json()["id"]}
+    student = client.post("/students", headers=headers, json={
+        "first_name": "Олександр",
+        "age_at_inquiry": 11,
+    })
+    assert student.status_code == 201, student.text
+    student_id = student.json()["id"]
+
+    group_response = client.post("/groups/form", headers=headers, json={
+        "name": "Period History Group",
+        "capacity": 8,
+        "student_ids": [student_id],
+    })
+    assert group_response.status_code == 201, group_response.text
+    group_id = group_response.json()["group"]["id"]
+
+    plan = client.post("/subscription-plans", headers=headers, json={
+        "name": "8 занять / 30 днів",
+        "price_minor": 200000,
+        "period_days": 30,
+        "lessons_included": 8,
+    })
+    assert plan.status_code == 201, plan.text
+    today = datetime.now(ZoneInfo("Europe/Kyiv")).date()
+    old_start = today - timedelta(days=40)
+    old_session_date = old_start + timedelta(days=5)
+    old_session = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id,
+        "starts_at": f"{old_session_date.isoformat()}T17:00:00+02:00",
+    })
+    assert old_session.status_code == 201, old_session.text
+
+    old_charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student_id,
+        "plan_id": plan.json()["id"],
+        "group_id": group_id,
+        "starts_on": old_start.isoformat(),
+    })
+    assert old_charge.status_code == 201, old_charge.text
+    old_subscription = old_charge.json()["subscription"]
+    marked = client.put(
+        f"/lesson-sessions/{old_session.json()['id']}/attendance",
+        headers=headers,
+        json={"items": [{"student_id": student_id, "status": "present"}]},
+    )
+    assert marked.status_code == 200, marked.text
+    paid = client.patch(
+        f"/payments/{old_charge.json()['payment']['id']}/paid",
+        headers=headers,
+        json={"method": "cash"},
+    )
+    assert paid.status_code == 200, paid.text
+
+    upcoming_start = today + timedelta(days=3)
+    upcoming_charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student_id,
+        "plan_id": plan.json()["id"],
+        "group_id": group_id,
+        "starts_on": upcoming_start.isoformat(),
+    })
+    assert upcoming_charge.status_code == 201, upcoming_charge.text
+    upcoming_subscription = upcoming_charge.json()["subscription"]
+
+    page = client.get("/workspace/students/page", headers=headers)
+    assert page.status_code == 200, page.text
+    row = next(item for item in page.json()["items"] if item["student_id"] == student_id)
+    billing = row["billing"]
+    assert billing["subscription_starts_on"] == upcoming_subscription["starts_on"]
+    assert billing["lessons_used"] == 0
+    assert billing["lessons_included"] == 8
+    assert billing["previous_period"] == {
+        "starts_on": old_subscription["starts_on"],
+        "ends_on": old_subscription["ends_on"],
+        "used_lessons": 1,
+        "lessons_included": 8,
+        "status": "expired",
+    }
