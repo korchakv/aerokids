@@ -119,10 +119,11 @@ def _create_group_renewal(
         subscription.group_id,
         hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1),
     )
+    # Overpayments stay attached to their original payment and do not fund a new pack.
     credit_before = max(0, subscription.credit_minor)
-    applied_credit = min(credit_before, plan.price_minor)
-    carry_credit = max(0, credit_before - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     child = StudentSubscription(
         organization_id=org_id,
         student_id=subscription.student_id,
