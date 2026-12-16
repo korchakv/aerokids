@@ -16,7 +16,7 @@ def upgrade():
     op.execute(sa.text(
         "UPDATE subscription_plans "
         "SET excused_rule = 'dont_consume', makeup_expiry_days = NULL "
-        "WHERE excused_rule = 'makeup'"
+        "WHERE excused_rule <> 'dont_consume' OR makeup_expiry_days IS NOT NULL"
     ))
     # Preserve completed historical records for audit, but close pending
     # makeups because this workflow is no longer used.
