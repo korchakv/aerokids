@@ -96,8 +96,7 @@ def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_da
             continue
         template = crm.scoped_get(db, SubscriptionPlan, org_id, subscription.plan_id)
         plan = effective_plan(db, org_id, subscription, template)
-        if subscription.ends_on is not None and plan.end_rule in {"date", "whichever_first"} and lesson_date > subscription.ends_on:
-            continue
+        # Calendar expiry closes the billing period, not unused paid lessons.
         included = subscription.lessons_included if subscription.lessons_included is not None else template.lessons_included
         if included is not None and hardening._subscription_used_units(db, org_id, subscription.id) >= included:
             continue
@@ -116,14 +115,14 @@ def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_da
 def should_consume(plan, status, explicit: bool | None) -> bool:
     from app.models.core import AttendanceStatus
 
+    if status == AttendanceStatus.EXCUSED:
+        return False
     if plan.usage_mode == "period":
         return False
     if status == AttendanceStatus.PRESENT:
         return True
     if status == AttendanceStatus.LATE:
         return plan.late_rule == "consume"
-    if status == AttendanceStatus.EXCUSED:
-        return plan.excused_rule == "consume"
     if status == AttendanceStatus.ABSENT:
         if plan.absent_rule == "consume":
             return True
