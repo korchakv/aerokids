@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from uuid import UUID
 
 from app.db.session import SessionLocal
-from app.models.core import LessonSession
+from app.models.core import LessonSession, StudentSubscription
 from app.services import hardening
 
 def create_org(client, name, slug):
@@ -1298,12 +1298,21 @@ def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(c
     assert sub["status"] in {"active", "expired"}
     with SessionLocal() as db:
         second_session = db.get(LessonSession, UUID(second["id"]))
+        subscription_row = db.get(StudentSubscription, UUID(sub["id"]))
+        used_units = hardening._subscription_used_units(db, UUID(org["id"]), UUID(sub["id"]))
         eligible = hardening._eligible_subscription(
             db, UUID(org["id"]), UUID(student["id"]), second_date, UUID(group_id)
         )
         assert second_session is not None
         assert second_session.group_id == UUID(group_id)
-        assert eligible is not None
+        assert subscription_row is not None
+        assert used_units == 0, f"unexpected usage count: {used_units}"
+        assert eligible is not None, (
+            f"subscription not eligible: status={subscription_row.status}, "
+            f"starts_on={subscription_row.starts_on}, group_id={subscription_row.group_id}, "
+            f"lessons_included={subscription_row.lessons_included}, used={used_units}, "
+            f"lesson_date={second_date}"
+        )
 
     # The calendar period ended yesterday, but the unused lesson is still
     # available and a normal attendance consumes it from the expired pack.
