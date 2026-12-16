@@ -206,7 +206,7 @@ export function PaymentsView({
             if (latestNonCancelledPayment && !primaryUnspentPayments.some((payment) => payment.id === latestNonCancelledPayment.id)) {
               primaryUnspentPayments.push(latestNonCancelledPayment);
             }
-            const totalRemainingLessons = subscriptions
+            const totalRemainingLessons = studentBilling[group.studentId]?.total_remaining_lessons ?? subscriptions
               .filter((item) => item.student_id === group.studentId && item.status !== "cancelled")
               .reduce((total, item) => total + (item.remaining_lessons ?? 0), 0);
             const visiblePayments = expanded
