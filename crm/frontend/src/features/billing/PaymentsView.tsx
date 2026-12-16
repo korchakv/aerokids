@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { UiIcon } from "../../components/UiIcon";
-import type { ApiPaymentReminder, ApiStudentSubscription } from "../../api";
+import type { ApiPaymentReminder, ApiStudentSubscription, WorkspaceStudent } from "../../api";
 import type { EntityId, Lead } from "../leads/model";
 import type { PaymentDemo, PlanDemo } from "./model";
 
@@ -19,6 +19,7 @@ type PaymentsViewProps = {
   onLoadPaymentArchive: (studentId: string) => Promise<PaymentDemo[]>;
   plans: PlanDemo[];
   subscriptions: ApiStudentSubscription[];
+  studentBilling: Record<string, WorkspaceStudent["billing"]>;
   leads: Lead[];
   paymentTotals: PaymentTotals;
   paymentCounts: PaymentCounts;
@@ -62,6 +63,7 @@ export function PaymentsView({
   onLoadPaymentArchive,
   plans,
   subscriptions,
+  studentBilling,
   leads,
   paymentTotals,
   paymentCounts,
@@ -185,7 +187,7 @@ export function PaymentsView({
         </div>
         {error && <div className="registryError" role="alert">{error}</div>}
         <div className={"paymentTable " + (loading ? "registryLoading" : "")}>
-          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>До дати</span><span>Статус</span><span>Дії</span></div>
+          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>Наступна оплата</span><span>Статус</span><span>Дії</span></div>
           {!loading && payments.length === 0 && <div className="emptyState">{query.trim() || statusFilter !== "all" || overdueFilter !== "all" ? "За цим фільтром оплат не знайдено." : "Оплат поки немає."}</div>}
           {loading && payments.length === 0 && <div className="emptyState">Завантаження оплат…</div>}
           {paymentGroups.map((group) => {
@@ -227,7 +229,7 @@ export function PaymentsView({
               <span className="paymentIdentity"><b>{studentName}</b><small>Дитина{studentPhone ? " · " + formatPhone(studentPhone) : ""}</small><small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription?.status === "expired" && (subscription.remaining_lessons ?? 0) > 0 && <small className="paymentHistoryMeta">Невикористані заняття збережені</small>}</span>
               <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); const remaining = subscription.remaining_lessons ?? (included !== null ? Math.max(0, included - subscription.used_lessons) : null); return included !== null ? <small className="paymentLessonUsage">Відвідано: {subscription.used_lessons} · Залишилось: {remaining ?? "—"} із {included}</small> : null; })()}</span>
               <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : payment.creditAmount > 0 ? <>Кредит: {money(payment.creditAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Кредит обліковується на цьому платежі</em>}</span>
-              <span>{payment.dueDate ? new Date(payment.dueDate + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
+              <span>{studentBilling[group.studentId]?.next_due_date ? new Date(studentBilling[group.studentId]!.next_due_date! + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
               <span className={"paymentStatus " + payment.status}>{statusLabel}</span>
               <span className="paymentActions">
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link payAction" onClick={() => onMarkPaymentPaid(payment.id)}>Сплатити повністю</button>}
