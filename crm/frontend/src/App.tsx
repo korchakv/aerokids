@@ -288,7 +288,6 @@ function App() {
   const [planChangeResult, setPlanChangeResult] = useState("");
   const [planUsageMode, setPlanUsageMode] = useState<"attendance" | "scheduled" | "period">("attendance");
   const [planAbsentRule, setPlanAbsentRule] = useState<"consume" | "dont_consume" | "choice">("choice");
-  const [planExcusedRule, setPlanExcusedRule] = useState<"consume" | "dont_consume" | "makeup">("makeup");
   const [planEndRule, setPlanEndRule] = useState<"lessons" | "date" | "whichever_first">("whichever_first");
   const [locations, setLocations] = useState<LocationDemo[]>([
     { id: "1", name: "Основна локація", address: "Івано-Франківськ", isActive: true },
