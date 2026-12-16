@@ -221,7 +221,11 @@ export function PaymentsView({
             const plan = plans.find((item) => item.id === payment.planId);
             const subscription = payment.subscriptionId ? subscriptions.find((item) => item.id === payment.subscriptionId) : undefined;
             const studentBillingSummary = studentBilling[group.studentId];
-            const statusLabel = payment.status === "paid" ? "Сплачено" : payment.status === "overdue" ? "Прострочено" : payment.status === "refunded" ? "Повернено" : payment.status === "cancelled" ? "Скасовано" : "Очікується";
+            const studentRemainingLessons = studentBillingSummary?.total_remaining_lessons ?? 0;
+            const effectivePaymentStatus = payment.status === "overdue" && (studentRemainingLessons !== 1 || !studentBillingSummary?.next_due_date)
+              ? "pending"
+              : payment.status;
+            const statusLabel = effectivePaymentStatus === "paid" ? "Сплачено" : effectivePaymentStatus === "overdue" ? "Прострочено" : effectivePaymentStatus === "refunded" ? "Повернено" : effectivePaymentStatus === "cancelled" ? "Скасовано" : "Очікується";
             const studentName = payment.studentName ?? student?.child ?? "Учень";
             const studentPhone = payment.studentPhone ?? student?.childPhone;
             const contactName = payment.contactName ?? student?.parent ?? "Не вказано";
@@ -230,8 +234,8 @@ export function PaymentsView({
               <span className="paymentIdentity"><b>{studentName}</b><small>Дитина{studentPhone ? " · " + formatPhone(studentPhone) : ""}</small><small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription?.status === "expired" && (subscription.remaining_lessons ?? 0) > 0 && <small className="paymentHistoryMeta">Невикористані заняття збережені</small>}</span>
               <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); const remaining = subscription.remaining_lessons ?? (included !== null ? Math.max(0, included - subscription.used_lessons) : null); return included !== null ? <small className="paymentLessonUsage">Відвідано: {subscription.used_lessons} · Залишилось: {remaining ?? "—"} із {included}</small> : null; })()}</span>
               <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
-              <span>{group.items.some((item) => item.id === payment.id) && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
-              <span className={"paymentStatus " + payment.status}>{statusLabel}</span>
+              <span>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
+              <span className={"paymentStatus " + effectivePaymentStatus}>{statusLabel}</span>
               <span className="paymentActions">
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link payAction" onClick={() => onMarkPaymentPaid(payment.id)}>Сплатити повністю</button>}
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "partial")}>Часткова</button>}
