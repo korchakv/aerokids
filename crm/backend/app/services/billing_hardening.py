@@ -40,10 +40,11 @@ def eligible_subscription(
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
-        StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
         StudentSubscription.starts_on <= lesson_date,
     ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)))
     for subscription in rows:
+        if subscription.status not in {SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED}:
+            continue
         if group_id is None and subscription.group_id is not None:
             continue
         if group_id is not None and subscription.group_id is not None and subscription.group_id != group_id:
