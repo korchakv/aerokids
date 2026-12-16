@@ -137,8 +137,8 @@ export function PaymentsView({
         : undefined;
       const aSubscription = subscriptionFor(a);
       const bSubscription = subscriptionFor(b);
-      // The current paid/paused subscription with unused lessons is the primary
-      // record for a student. Future cancelled renewals belong in the archive.
+      // Any non-cancelled pack with an unused balance stays visible,
+      // including a calendar-expired pack whose lessons carry forward.
       const priority = (payment: PaymentDemo, subscription: ApiStudentSubscription | undefined) => {
         if (subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0) return 0;
         if (payment.status !== "cancelled") return 1;
