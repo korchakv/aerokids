@@ -61,7 +61,7 @@ export function StudentsView(props: StudentsViewProps) {
   const renderStudent=(student:Lead)=>{
     const group=groupForStudent(student.id), groupId=student.groupId??group?.id??null, state=studentStates[student.id]??"Активний", billing=studentBilling[student.id];
     const payment=payments.filter(p=>p.studentId===student.id&&p.status!=="cancelled").sort((a,b)=>(b.dueDate||"").localeCompare(a.dueDate||""))[0];
-    const remaining=billing?.lessons_included!=null&&billing.lessons_used!=null?Math.max(0,billing.lessons_included-billing.lessons_used):null;
+    const remaining=billing?.total_remaining_lessons??(billing?.lessons_included!=null&&billing.lessons_used!=null?Math.max(0,billing.lessons_included-billing.lessons_used):null);
     const paymentLabel=payment?(payment.balanceAmount>0?(payment.status==="overdue"?"Борг":"Очікується"):"Оплачено"):"Немає нарахувань";
     return <article className="studentGroupCard" key={student.id}>
       <div className="studentGroupCardMain">
@@ -74,8 +74,8 @@ export function StudentsView(props: StudentsViewProps) {
       <div className="studentGroupFacts">
         <div className="studentGroupFact">
           <small>АБОНЕМЕНТ</small>
-          <b>{billing?.lessons_used??"—"} використано{billing?.lessons_included!=null?" із "+billing.lessons_included:""}</b>
-          <span>{remaining==null?"Тариф не задано":"Залишилось "+remaining+" занять"}</span>
+          <b>{remaining==null?"Абонемент не задано":"Залишилось "+remaining+" занять загалом"}</b>
+          <span>{billing?.total_used_lessons!=null&&billing?.total_paid_lessons!=null?"Використано "+billing.total_used_lessons+" · Оплачено "+billing.total_paid_lessons:"Баланс усіх невикористаних занять"}</span>
           {billing?.subscription_starts_on && <small>Період: {formatBillingDate(billing.subscription_starts_on)} — {billing.subscription_ends_on ? formatBillingDate(billing.subscription_ends_on) : "без кінцевої дати"}</small>}
           {billing?.previous_period && <small>Попередній: {billing.previous_period.used_lessons}/{billing.previous_period.lessons_included ?? "—"} занять · {formatBillingDate(billing.previous_period.starts_on)} — {billing.previous_period.ends_on ? formatBillingDate(billing.previous_period.ends_on) : "без кінцевої дати"}</small>}
         </div>
