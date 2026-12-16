@@ -140,7 +140,7 @@ export function PaymentsView({
       // The current paid/paused subscription with unused lessons is the primary
       // record for a student. Future cancelled renewals belong in the archive.
       const priority = (payment: PaymentDemo, subscription: ApiStudentSubscription | undefined) => {
-        if (subscription && ["active", "paused"].includes(subscription.status) && (subscription.remaining_lessons ?? 0) > 0) return 0;
+        if (subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0) return 0;
         if (payment.status !== "cancelled") return 1;
         return 2;
       };
@@ -191,17 +191,21 @@ export function PaymentsView({
           {paymentGroups.map((group) => {
             const expanded = expandedArchiveIds.includes(group.studentId);
             const historyPayments = archiveCache[group.studentId] ?? [];
-            const primaryActivePayments = group.items.filter((payment) => {
+            const primaryUnspentPayments = group.items.filter((payment) => {
               if (!payment.subscriptionId) return false;
               const subscription = subscriptions.find((item) => item.id === payment.subscriptionId);
-              return Boolean(subscription && ["active", "paused"].includes(subscription.status) && (subscription.remaining_lessons ?? 0) > 0);
+              return Boolean(subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0);
             });
+            const totalRemainingLessons = subscriptions
+              .filter((item) => item.student_id === group.studentId && item.status !== "cancelled")
+              .reduce((total, item) => total + (item.remaining_lessons ?? 0), 0);
             const visiblePayments = expanded
               ? [...group.items, ...historyPayments.filter((item) => !group.items.some((latest) => latest.id === item.id))]
-              : primaryActivePayments.length > 0
-                ? primaryActivePayments
+              : primaryUnspentPayments.length > 0
+                ? primaryUnspentPayments
                 : [group.items.find((payment) => payment.status !== "cancelled") ?? group.items[0]].filter((payment): payment is PaymentDemo => Boolean(payment));
             return <div className="paymentStudentGroup" key={group.studentId}>
+              {totalRemainingLessons > 0 && <div className="paymentStudentBalance"><b>Загальний залишок занять: {totalRemainingLessons}</b></div>}
               {visiblePayments.map((payment) => {
             const student = leads.find((lead) => lead.id === payment.studentId);
             const plan = plans.find((item) => item.id === payment.planId);
