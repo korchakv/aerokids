@@ -76,8 +76,6 @@ export function StudentsView(props: StudentsViewProps) {
           <small>АБОНЕМЕНТ</small>
           <b>{remaining==null?"Абонемент не задано":"Залишилось "+remaining+" занять загалом"}</b>
           <span>{remaining==null?"Немає оплаченого абонемента":billing?.total_used_lessons!=null&&billing?.total_paid_lessons!=null?"Використано "+billing.total_used_lessons+" · Оплачено "+billing.total_paid_lessons:"Баланс усіх невикористаних занять"}</span>
-          {billing?.subscription_starts_on && <small>Період: {formatBillingDate(billing.subscription_starts_on)} — {billing.subscription_ends_on ? formatBillingDate(billing.subscription_ends_on) : "без кінцевої дати"}</small>}
-          {billing?.previous_period && <small>Попередній: {billing.previous_period.used_lessons}/{billing.previous_period.lessons_included ?? "—"} занять · {formatBillingDate(billing.previous_period.starts_on)} — {billing.previous_period.ends_on ? formatBillingDate(billing.previous_period.ends_on) : "без кінцевої дати"}</small>}
         </div>
         {showBilling&&<div className="studentGroupFact"><small>ОПЛАТА</small><b>{paymentLabel}</b><span>{payment?(payment.balanceAmount>0?"Борг "+money(payment.balanceAmount):"Сплачено "+money(payment.paidAmount||payment.adjustedAmount)):"Сума не вказана"}</span></div>}
         <div className="studentGroupFact"><small>НАСТУПНА ОПЛАТА</small><b>{formatBillingDate(billing?.next_due_date)}</b><span>{payment?.planName??"Тариф не вказано"}</span></div>
