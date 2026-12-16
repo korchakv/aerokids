@@ -58,7 +58,7 @@ def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
     assert row_after_payment["billing"]["next_due_date"] is None
 
 
-def test_student_registry_shows_upcoming_period_and_previous_usage(client):
+def test_student_registry_prefers_oldest_period_with_unused_lessons(client):
     organization = client.post("/organizations", json={
         "name": "Period History School",
         "slug": "period-history-school",
@@ -142,16 +142,13 @@ def test_student_registry_shows_upcoming_period_and_previous_usage(client):
     assert page.status_code == 200, page.text
     row = next(item for item in page.json()["items"] if item["student_id"] == student_id)
     billing = row["billing"]
-    assert billing["subscription_starts_on"] == upcoming_subscription["starts_on"]
-    assert billing["lessons_used"] == 0
+    # Even though a new pack is scheduled, the old pack still has seven
+    # paid lessons and must be selected first for the next attendance.
+    assert billing["subscription_starts_on"] == old_subscription["starts_on"]
+    assert billing["lessons_used"] == 1
     assert billing["lessons_included"] == 8
-    assert billing["previous_period"] == {
-        "starts_on": old_subscription["starts_on"],
-        "ends_on": old_subscription["ends_on"],
-        "used_lessons": 1,
-        "lessons_included": 8,
-        "status": "expired",
-    }
+    assert billing["previous_period"] is None
+    assert billing["total_remaining_lessons"] == 7
 
 
 def test_student_registry_sums_unused_lessons_from_expired_and_new_paid_packs(client):
