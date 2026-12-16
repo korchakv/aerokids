@@ -1308,10 +1308,11 @@ def _renew_from_group_session(
     organization = crm.require_organization(db, org_id)
     after_date = _local_date(db, org_id, session.starts_at) + timedelta(days=1)
     next_start = crm._first_planned_lesson_date(db, org_id, subscription.group_id, after_date)
+    # The previous payment's overpayment is historical and cannot pay for this pack.
     credit_before = max(0, subscription.credit_minor)
-    applied_credit = min(credit_before, plan.price_minor)
-    carry_credit = max(0, credit_before - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     child = StudentSubscription(
         organization_id=org_id, student_id=subscription.student_id, plan_id=plan.id,
         group_id=subscription.group_id, status=SubscriptionStatus.ACTIVE, starts_on=next_start,
@@ -1336,7 +1337,6 @@ def _renew_from_group_session(
         organization_id=org_id, session_id=session.id, parent_subscription_id=subscription.id,
         renewal_subscription_id=child.id, payment_id=payment.id, parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", subscription.student_id, "subscription.renewed_after_finalized_lesson", {
         "session_id": str(session.id), "subscription_id": str(child.id), "payment_id": str(payment.id),
