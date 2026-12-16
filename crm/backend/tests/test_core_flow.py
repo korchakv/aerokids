@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from uuid import UUID
 
 from app.db.session import SessionLocal
-from app.models.core import LessonSession, StudentSubscription
+from app.models.core import LessonSession, Payment, PaymentTransaction, StudentSubscription, SubscriptionPlan
 from app.services import hardening
 
 def create_org(client, name, slug):
@@ -1201,7 +1201,19 @@ def test_change_tariff_now_keeps_overpayment_on_original_payment(client):
 
     payments = client.get(f"/payments?student_id={student['id']}", headers=headers).json()
     next_payment = next(item for item in payments if item["subscription_id"] == next_subscription["id"])
-    assert next_payment["amount_minor"] == 200000
+    with SessionLocal() as db:
+        child_id = UUID(next_subscription["id"])
+        child_row = db.get(StudentSubscription, child_id)
+        child_plan = db.get(SubscriptionPlan, UUID(next_subscription["plan_id"]))
+        child_payment_rows = list(db.scalars(select(Payment).where(Payment.subscription_id == child_id)))
+        child_payment_debug = []
+        for payment_row in child_payment_rows:
+            txns = list(db.scalars(select(PaymentTransaction).where(PaymentTransaction.payment_id == payment_row.id)))
+            child_payment_debug.append({"id": str(payment_row.id), "amount_minor": payment_row.amount_minor, "credit_minor": payment_row.credit_minor, "transactions": [(item.kind, item.amount_minor) for item in txns]})
+    assert next_payment["amount_minor"] == 200000, (
+        f"api_payment={next_payment}, child_price={child_row.price_minor if child_row else None}, "
+        f"plan_price={child_plan.price_minor if child_plan else None}, db_payments={child_payment_debug}"
+    )
     assert next_payment["balance_minor"] == 200000
 
 
