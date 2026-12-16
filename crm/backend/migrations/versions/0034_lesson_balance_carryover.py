@@ -92,8 +92,14 @@ def upgrade():
               AND ss.ends_on IS NOT NULL
               AND ss.ends_on < (ls.starts_at AT TIME ZONE o.timezone)::date
               AND (
-                  ss.lessons_included IS NULL
-                  OR COALESCE(uc.used, 0) < ss.lessons_included
+                  COALESCE(
+                      ss.lessons_included,
+                      CASE WHEN ss.period_days IS NULL THEN sp.lessons_included ELSE NULL END
+                  ) IS NULL
+                  OR COALESCE(uc.used, 0) < COALESCE(
+                      ss.lessons_included,
+                      CASE WHEN ss.period_days IS NULL THEN sp.lessons_included ELSE NULL END
+                  )
               )
         ),
         oldest_only AS (
