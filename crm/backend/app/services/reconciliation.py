@@ -164,7 +164,6 @@ def _create_group_renewal(
         payment_id=payment.id,
         parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", subscription.student_id, "subscription.renewed_after_finalized_lesson", {
         "session_id": str(session.id),
@@ -432,7 +431,6 @@ def _renew_individual(
         payment_id=payment.id,
         parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", student.id, "subscription.individual_renewal", {
         "session_id": str(session.id),
