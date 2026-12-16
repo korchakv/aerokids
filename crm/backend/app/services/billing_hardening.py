@@ -49,8 +49,7 @@ def eligible_subscription(
         if group_id is not None and subscription.group_id is not None and subscription.group_id != group_id:
             continue
         plan = crm.scoped_get(db, SubscriptionPlan, org_id, subscription.plan_id)
-        if subscription.ends_on is not None and plan.end_rule in {"date", "whichever_first"} and lesson_date > subscription.ends_on:
-            continue
+        # Calendar expiry closes the period, not the unused lesson balance.
         included = subscription.lessons_included if subscription.lessons_included is not None else plan.lessons_included
         if included is not None and hardening._subscription_used_units(db, org_id, subscription.id) >= included:
             continue
@@ -200,6 +199,16 @@ def run_renewals(
             if existing_child is not None:
                 current = existing_child
                 continue
+            existing_successor = db.scalar(select(StudentSubscription).where(
+                StudentSubscription.organization_id == org_id,
+                StudentSubscription.student_id == current.student_id,
+                StudentSubscription.group_id == current.group_id,
+                StudentSubscription.starts_on > current.starts_on,
+                StudentSubscription.status != SubscriptionStatus.CANCELLED,
+            ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at).limit(1))
+            if existing_successor is not None:
+                # Do not create an automatic pack on top of a manual purchase.
+                break
             student = crm.scoped_get(db, Student, org_id, current.student_id)
             if student.student_status != StudentStatus.ACTIVE:
                 break
