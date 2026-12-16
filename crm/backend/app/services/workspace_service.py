@@ -836,9 +836,9 @@ def paginate_student_overview(
                     "subscription_ends_on": None,
                     "subscription_status": None,
                     "previous_period": None,
-                    "total_paid_lessons": 0,
-                    "total_used_lessons": 0,
-                    "total_remaining_lessons": 0,
+                    "total_paid_lessons": None,
+                    "total_used_lessons": None,
+                    "total_remaining_lessons": None,
                     "next_due_date": min(pending_dates, default=None),
                 }
                 continue
