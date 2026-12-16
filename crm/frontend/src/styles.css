@@ -3699,3 +3699,5 @@ html[data-theme="light"] .noShowCard .inlineEditLink{color:#922b39}
 .paymentHistoryMeta{font-size:10px!important;line-height:1.25!important;color:var(--ak-muted)!important}
 
 .paymentArchiveError,.paymentArchiveEmpty{display:block;margin:0 0 8px 6px;font-size:10px;color:var(--ak-muted)}
+
+.paymentStudentBalance{padding:7px 12px 2px;color:var(--ak-accent-soft);font-size:12px;font-weight:600}
