@@ -118,11 +118,14 @@ def test_group_detail_uses_next_lesson_as_due_date_when_one_lesson_remains(clien
         headers=headers,
         json={"crm_status": "waiting_for_group"},
     ).status_code == 200
-    formed = client.post("/groups/form", headers=headers, json={
-        "name": "Due Date Group", "capacity": 8, "student_ids": [student["id"]],
+    group = client.post("/groups", headers=headers, json={"name": "Due Date Group", "capacity": 8})
+    assert group.status_code == 201, group.text
+    group_id = group.json()["id"]
+    enrollment = client.post("/enrollments", headers=headers, json={
+        "student_id": student["id"], "group_id": group_id,
+        "started_at": (date.today() - timedelta(days=10)).isoformat(),
     })
-    assert formed.status_code == 201, formed.text
-    group_id = formed.json()["group"]["id"]
+    assert enrollment.status_code == 201, enrollment.text
 
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "Eight lessons", "price_minor": 200000, "period_days": 30, "lessons_included": 8,
