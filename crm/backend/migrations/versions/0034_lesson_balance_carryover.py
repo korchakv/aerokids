@@ -33,10 +33,10 @@ def upgrade():
           AND a.status = 'EXCUSED'
     """))
     op.execute(sa.text("""
-        DELETE FROM individual_subscription_usage usage
-        USING individual_attendance attendance
-        WHERE usage.session_id = attendance.session_id
-          AND attendance.status = 'excused'
+        DELETE FROM individual_subscription_usage isu
+        USING individual_attendance ia
+        WHERE isu.session_id = ia.session_id
+          AND ia.status = 'excused'
     """))
 
     # Backfill attended lessons that the former date cutoff left uncharged.
