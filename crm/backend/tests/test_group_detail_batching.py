@@ -137,7 +137,7 @@ def test_group_detail_uses_next_lesson_as_due_date_when_one_lesson_remains(clien
     assert paid.status_code == 200, paid.text
 
     for offset in range(7):
-        lesson_date = date.today() - timedelta(days=7 - offset)
+        lesson_date = date.today() + timedelta(days=offset + 1)
         lesson = client.post("/lesson-sessions", headers=headers, json={
             "group_id": group_id, "starts_at": f"{lesson_date.isoformat()}T17:00:00+03:00",
         })
@@ -147,7 +147,7 @@ def test_group_detail_uses_next_lesson_as_due_date_when_one_lesson_remains(clien
         })
         assert attendance.status_code == 200, attendance.text
 
-    next_lesson_date = date.today() + timedelta(days=2)
+    next_lesson_date = date.today() + timedelta(days=9)
     next_lesson = client.post("/lesson-sessions", headers=headers, json={
         "group_id": group_id, "starts_at": f"{next_lesson_date.isoformat()}T17:00:00+03:00",
     })
