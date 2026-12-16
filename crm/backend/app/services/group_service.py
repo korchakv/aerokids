@@ -486,6 +486,25 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 for subscription_id, units in usage_rows
             }
 
+    next_session_by_student = {}
+    if finance_visible:
+        next_session_rows = db.execute(
+            select(Enrollment.student_id, LessonSession.starts_at)
+            .join(LessonSession, LessonSession.group_id == Enrollment.group_id)
+            .where(
+                Enrollment.organization_id == org_id,
+                Enrollment.group_id == group.id,
+                Enrollment.status == EnrollmentStatus.ACTIVE,
+                LessonSession.organization_id == org_id,
+                LessonSession.group_id == group.id,
+                LessonSession.status == LessonStatus.SCHEDULED,
+                LessonSession.starts_at > datetime.now(timezone.utc),
+            )
+            .order_by(Enrollment.student_id, LessonSession.starts_at.asc())
+        ).all()
+        for student_id, starts_at in next_session_rows:
+            next_session_by_student.setdefault(student_id, starts_at)
+
     members = []
     for enrollment in enrollments:
         student = students.get(enrollment.student_id)
@@ -544,22 +563,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
 
             next_due_date = None
             if total_remaining_lessons == 1:
-                next_session = db.scalar(
-                    select(LessonSession.starts_at)
-                    .join(Enrollment, Enrollment.group_id == LessonSession.group_id)
-                    .where(
-                        Enrollment.organization_id == org_id,
-                        Enrollment.student_id == student.id,
-                        Enrollment.group_id == group.id,
-                        Enrollment.status == EnrollmentStatus.ACTIVE,
-                        LessonSession.organization_id == org_id,
-                        LessonSession.group_id == group.id,
-                        LessonSession.status == LessonStatus.SCHEDULED,
-                        LessonSession.starts_at > datetime.now(timezone.utc),
-                    )
-                    .order_by(LessonSession.starts_at.asc())
-                    .limit(1)
-                )
+                next_session = next_session_by_student.get(student.id)
                 if next_session is not None:
                     next_due_date = next_session.astimezone(ZoneInfo(organization.timezone or "Europe/Kyiv")).date()
 
