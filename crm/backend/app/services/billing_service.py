@@ -23,7 +23,6 @@ from app.models.core import (
     LessonSession,
     LessonStatus,
     Location,
-    MakeupCredit,
     Organization,
     OrganizationMembership,
     Payment,
