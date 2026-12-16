@@ -65,9 +65,10 @@ def _eligible_subscription_for_session(db: Session, org_id: UUID, student_id: UU
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
-        StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
     ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)))
     for subscription in rows:
+        if subscription.status not in {SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED}:
+            continue
         if subscription.group_id is not None and subscription.group_id != session.group_id:
             continue
         if lesson_date < subscription.starts_on:
