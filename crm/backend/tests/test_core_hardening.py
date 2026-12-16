@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.db.session import SessionLocal
-from app.models.core import CrmStatus, Enrollment, EnrollmentStatus, Student, StudentStatus, StudentSubscription, SubscriptionStatus, SubscriptionUsage
+from app.models.core import CrmStatus, Enrollment, EnrollmentStatus, MakeupCredit, Student, StudentStatus, StudentSubscription, SubscriptionStatus, SubscriptionUsage
 from app.services.billing_hardening import run_renewals
 
 
@@ -590,3 +590,58 @@ def test_curriculum_lessons_route_is_registered(client):
     assert response.status_code == 200, response.text
     assert response.json() == []
 
+
+
+def test_excused_absence_creates_no_makeup_and_does_not_consume(client):
+    org = create_org(client, "Excused No Makeup", "excused-no-makeup")
+    group = create_group(client, org, "Excused Group")
+    student = create_student(client, org, "Excused Child")
+    enrolled = client.post("/enrollments", headers=headers(org), json={
+        "student_id": student["id"], "group_id": group["id"],
+    })
+    assert enrolled.status_code == 201, enrolled.text
+    plan = create_plan(client, org, lessons=8)
+    lesson_date = date.today() + timedelta(days=1)
+    charge = client.post("/billing/charges", headers=headers(org), json={
+        "student_id": student["id"],
+        "plan_id": plan["id"],
+        "group_id": group["id"],
+        "starts_on": lesson_date.isoformat(),
+    })
+    assert charge.status_code == 201, charge.text
+    paid = client.patch(
+        f"/payments/{charge.json()['payment']['id']}/paid",
+        headers=headers(org),
+        json={"method": "cash"},
+    )
+    assert paid.status_code == 200, paid.text
+    lesson = client.post("/lesson-sessions", headers=headers(org), json={
+        "group_id": group["id"],
+        "starts_at": datetime.combine(
+            lesson_date, time(17), tzinfo=ZoneInfo("Europe/Kyiv")
+        ).isoformat(),
+    })
+    assert lesson.status_code == 201, lesson.text
+    marked = client.put(
+        f"/lesson-sessions/{lesson.json()['id']}/attendance",
+        headers=headers(org),
+        json={"items": [{"student_id": student["id"], "status": "excused"}]},
+    )
+    assert marked.status_code == 200, marked.text
+
+    with SessionLocal() as db:
+        usage = list(db.scalars(select(SubscriptionUsage).where(
+            SubscriptionUsage.subscription_id == UUID(charge.json()["subscription"]["id"]),
+        )))
+        credits = list(db.scalars(select(MakeupCredit).where(
+            MakeupCredit.student_id == UUID(student["id"]),
+        )))
+        assert usage == []
+        assert credits == []
+
+    subscription = client.get(
+        f"/student-subscriptions?student_id={student['id']}",
+        headers=headers(org),
+    ).json()[0]
+    assert subscription["used_lessons"] == 0
+    assert subscription["remaining_lessons"] == 8
