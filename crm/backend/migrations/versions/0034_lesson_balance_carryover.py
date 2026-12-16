@@ -24,6 +24,85 @@ def upgrade():
         "UPDATE makeup_credits SET status = 'cancelled' WHERE status = 'pending'"
     ))
 
+    # Backfill attended lessons that the former date cutoff left uncharged.
+    # Allocate the missing visits to the oldest expired pack first, without
+    # exceeding its remaining lesson count. Runtime attendance follows the
+    # same oldest-first carry-forward rule after this migration.
+    op.execute(sa.text("""
+        WITH usage_counts AS (
+            SELECT subscription_id, COALESCE(SUM(units), 0)::int AS used
+            FROM subscription_usage
+            GROUP BY subscription_id
+        ),
+        ranked_subscriptions AS (
+            SELECT
+                a.id AS attendance_id,
+                a.organization_id,
+                a.student_id,
+                a.session_id,
+                a.status,
+                ls.starts_at,
+                (ls.starts_at AT TIME ZONE o.timezone)::date AS lesson_date,
+                ss.id AS subscription_id,
+                COALESCE(
+                    ss.lessons_included,
+                    CASE WHEN ss.period_days IS NULL THEN sp.lessons_included ELSE NULL END
+                ) AS included,
+                COALESCE(uc.used, 0) AS used,
+                ROW_NUMBER() OVER (
+                    PARTITION BY a.id
+                    ORDER BY ss.starts_on, ss.created_at, ss.id
+                ) AS subscription_rank
+            FROM attendance a
+            JOIN lesson_sessions ls ON ls.id = a.session_id
+            JOIN organizations o ON o.id = a.organization_id
+            JOIN student_subscriptions ss
+              ON ss.organization_id = a.organization_id
+             AND ss.student_id = a.student_id
+            JOIN subscription_plans sp
+              ON sp.organization_id = ss.organization_id
+             AND sp.id = ss.plan_id
+            LEFT JOIN usage_counts uc ON uc.subscription_id = ss.id
+            WHERE a.status IN ('PRESENT', 'LATE')
+              AND (a.status = 'PRESENT' OR sp.late_rule = 'consume')
+              AND ls.status <> 'CANCELLED'
+              AND NOT EXISTS (
+                  SELECT 1 FROM subscription_usage existing
+                  WHERE existing.session_id = a.session_id
+                    AND existing.student_id = a.student_id
+              )
+              AND ss.status IN ('ACTIVE', 'EXPIRED')
+              AND ss.starts_on <= (ls.starts_at AT TIME ZONE o.timezone)::date
+              AND (ss.group_id IS NULL OR ss.group_id = ls.group_id)
+              AND ss.ends_on IS NOT NULL
+              AND ss.ends_on < (ls.starts_at AT TIME ZONE o.timezone)::date
+              AND (
+                  ss.lessons_included IS NULL
+                  OR COALESCE(uc.used, 0) < ss.lessons_included
+              )
+        ),
+        oldest_only AS (
+            SELECT * FROM ranked_subscriptions WHERE subscription_rank = 1
+        ),
+        ranked_sessions AS (
+            SELECT *,
+                ROW_NUMBER() OVER (
+                    PARTITION BY subscription_id
+                    ORDER BY starts_at, attendance_id
+                ) AS session_rank
+            FROM oldest_only
+        )
+        INSERT INTO subscription_usage
+            (id, organization_id, subscription_id, student_id, session_id,
+             attendance_id, units, source_status, created_at)
+        SELECT
+            gen_random_uuid(), organization_id, subscription_id, student_id,
+            session_id, attendance_id, 1, lower(status::text), NOW()
+        FROM ranked_sessions
+        WHERE included IS NULL OR session_rank <= GREATEST(0, included - used)
+        ON CONFLICT (session_id, student_id) DO NOTHING
+    """))
+
 
 def downgrade():
     # Historical plan rules and pending makeup records are intentionally not
