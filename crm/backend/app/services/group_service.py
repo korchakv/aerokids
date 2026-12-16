@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, datetime, time, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select
@@ -466,10 +467,8 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 )
             }
 
-        latest_subscription_ids = {
-            items[0].id for items in subscriptions_by_student.values() if items
-        }
-        if latest_subscription_ids:
+        subscription_ids = {item.id for items in subscriptions_by_student.values() for item in items}
+        if subscription_ids:
             usage_rows = db.execute(
                 select(
                     SubscriptionUsage.subscription_id,
@@ -477,7 +476,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 )
                 .where(
                     SubscriptionUsage.organization_id == org_id,
-                    SubscriptionUsage.subscription_id.in_(latest_subscription_ids),
+                    SubscriptionUsage.subscription_id.in_(subscription_ids),
                 )
                 .group_by(SubscriptionUsage.subscription_id)
             ).all()
@@ -531,25 +530,64 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 item for item in payment_rows
                 if item.status != PaymentStatus.CANCELLED and item.balance_minor > 0
             ]
-            dated_pending = [item for item in pending if item.due_date is not None]
-            overdue = [item for item in dated_pending if item.due_date < today]
-            due_today = [item for item in dated_pending if item.due_date == today]
-            next_due_date = min((item.due_date for item in dated_pending), default=None)
+            total_paid_lessons = 0
+            total_used_lessons = 0
+            total_remaining_lessons = 0
+            for subscription in subscriptions:
+                if subscription.status == SubscriptionStatus.CANCELLED:
+                    continue
+                subscription_plan = plans_by_id.get(subscription.plan_id)
+                included = subscription.lessons_included
+                if included is None and subscription.period_days is None and subscription_plan:
+                    included = subscription_plan.lessons_included
+                if included is None or included <= 0:
+                    continue
+                unit_price = subscription.lesson_unit_price_minor
+                if unit_price is None:
+                    unit_price = int(round(max(0, subscription.price_minor - subscription.discount_minor) / included))
+                linked_payments = [
+                    item for item in payment_rows if item.subscription_id == subscription.id
+                ]
+                net_paid = sum(max(0, item.paid_minor - item.refunded_minor) for item in linked_payments)
+                paid_lessons = min(included, net_paid // unit_price) if unit_price and unit_price > 0 else 0
+                used_for_subscription = usage_by_subscription.get(subscription.id, 0)
+                total_paid_lessons += paid_lessons
+                total_used_lessons += used_for_subscription
+                total_remaining_lessons += max(0, paid_lessons - used_for_subscription)
+
+            next_due_date = None
+            if total_remaining_lessons == 1:
+                next_session = db.scalar(
+                    select(LessonSession.starts_at)
+                    .join(Enrollment, Enrollment.group_id == LessonSession.group_id)
+                    .where(
+                        Enrollment.organization_id == org_id,
+                        Enrollment.student_id == student.id,
+                        Enrollment.group_id == group.id,
+                        Enrollment.status == EnrollmentStatus.ACTIVE,
+                        LessonSession.organization_id == org_id,
+                        LessonSession.group_id == group.id,
+                        LessonSession.status == LessonStatus.SCHEDULED,
+                        LessonSession.starts_at > datetime.now(timezone.utc),
+                    )
+                    .order_by(LessonSession.starts_at.asc())
+                    .limit(1)
+                )
+                if next_session is not None:
+                    organization = _require_organization(db, org_id)
+                    next_due_date = next_session.astimezone(ZoneInfo(organization.timezone or "Europe/Kyiv")).date()
+
             last_paid = next(
                 (item for item in payment_rows if item.paid_minor - item.refunded_minor > 0),
                 None,
             )
-            if overdue:
+            if pending and total_remaining_lessons == 0:
                 billing_status = "overdue"
-            elif due_today:
+            elif pending and total_remaining_lessons == 1:
                 billing_status = "due"
             elif pending:
                 billing_status = "upcoming"
-            elif (
-                latest_subscription
-                and latest_subscription.status == SubscriptionStatus.ACTIVE
-                and (latest_subscription.ends_on is None or latest_subscription.ends_on >= today)
-            ):
+            elif total_remaining_lessons > 0:
                 billing_status = "current"
             else:
                 billing_status = "no_plan"
@@ -557,13 +595,9 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             billing = {
                 "status": billing_status,
                 "plan_name": plan.name if plan else None,
-                "lessons_used": lessons_used,
-                "lessons_included": (
-                    latest_subscription.lessons_included
-                    if latest_subscription
-                    else (plan.lessons_included if plan else None)
-                ),
-                "lessons_remaining": lessons_remaining,
+                "lessons_used": total_used_lessons,
+                "lessons_included": total_paid_lessons,
+                "lessons_remaining": total_remaining_lessons,
                 "amount_due_minor": sum(item.balance_minor for item in pending),
                 "next_due_date": next_due_date,
                 "last_paid_at": last_paid.paid_at if last_paid else None,
