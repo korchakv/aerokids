@@ -1285,6 +1285,9 @@ def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(c
     sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
     assert sub["used_lessons"] == 0
     assert sub["remaining_lessons"] == 2
+    assert sub["starts_on"] == start.isoformat()
+    assert sub["group_id"] == group_id
+    assert sub["status"] in {"active", "expired"}
 
     # The calendar period ended yesterday, but the unused lesson is still
     # available and a normal attendance consumes it from the expired pack.
