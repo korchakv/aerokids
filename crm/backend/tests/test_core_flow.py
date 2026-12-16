@@ -913,7 +913,7 @@ def test_attendance_rejects_student_from_another_group(client):
     assert response.status_code == 409
 
 
-def test_attendance_consumes_subscription_and_creates_makeup(client):
+def test_attendance_consumes_subscription_and_excused_absence_is_free(client):
     org = create_org(client, "Usage School", "usage-school")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Оля"}).json()
@@ -921,7 +921,7 @@ def test_attendance_consumes_subscription_and_creates_makeup(client):
     group_id = client.post("/groups/form", headers=headers, json={"name": "Usage Group", "capacity": 8, "student_ids": [student["id"]]}).json()["group"]["id"]
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "4 заняття", "price_minor": 100000, "period_days": 30, "lessons_included": 4,
-        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "makeup",
+        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "dont_consume",
         "late_rule": "consume", "end_rule": "whichever_first", "renewal_trigger": "last_lesson", "allow_debt": True,
     }).json()
     charge = client.post("/billing/charges", headers=headers, json={
@@ -943,8 +943,7 @@ def test_attendance_consumes_subscription_and_creates_makeup(client):
     lesson2 = client.post("/lesson-sessions", headers=headers, json={"group_id": group_id, "starts_at": f"{(date.today() + timedelta(days=2)).isoformat()}T17:00:00+03:00"}).json()
     assert client.put(f"/lesson-sessions/{lesson2['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "present"}]}).status_code == 200
     subs = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()
-    # A makeup closes the excused absence, but the actual attendance is still
-    # a normal lesson and consumes one lesson from the active subscription.
+    # A later ordinary attendance consumes one lesson; no makeup is created.
     assert subs[0]["used_lessons"] == 1 and subs[0]["remaining_lessons"] == 3, subs[0]
     # Re-saving the same attendance must not create a duplicate deduction.
     assert client.put(f"/lesson-sessions/{lesson2['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "present"}]}).status_code == 200
@@ -1248,60 +1247,55 @@ def test_change_tariff_now_can_create_debt(client):
     assert body["payment"]["balance_minor"] == 35000
 
 
-def test_excused_makeup_can_be_used_after_subscription_end(client):
-    org = create_org(client, "Makeup After End", "makeup-after-end")
+def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(client):
+    org = create_org(client, "Carry Forward School", "carry-forward-school")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Софія"}).json()
     client.patch(f"/students/{student['id']}/crm-status", headers=headers, json={"crm_status": "waiting_for_group"})
     group_id = client.post(
         "/groups/form",
         headers=headers,
-        json={"name": "Makeup Group", "capacity": 8, "student_ids": [student["id"]]},
+        json={"name": "Carry Forward Group", "capacity": 8, "student_ids": [student["id"]]},
     ).json()["group"]["id"]
     start = date.today()
-    first = client.post(
-        "/lesson-sessions",
-        headers=headers,
-        json={"group_id": group_id, "starts_at": start.isoformat() + "T17:00:00+03:00"},
-    ).json()
+    first = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id, "starts_at": start.isoformat() + "T17:00:00+03:00",
+    }).json()
     second_date = start + timedelta(days=1)
-    second = client.post(
-        "/lesson-sessions",
-        headers=headers,
-        json={"group_id": group_id, "starts_at": second_date.isoformat() + "T17:00:00+03:00"},
-    ).json()
-    plan = client.post(
-        "/subscription-plans",
-        headers=headers,
-        json={
-            "name": "1 day makeup", "price_minor": 100000, "period_days": 1, "lessons_included": 2,
-            "excused_rule": "makeup",
-        },
-    ).json()
-    charge = client.post(
-        "/billing/charges",
-        headers=headers,
-        json={"student_id": student["id"], "plan_id": plan["id"], "group_id": group_id, "starts_on": start.isoformat()},
-    )
+    second = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id, "starts_at": second_date.isoformat() + "T17:00:00+03:00",
+    }).json()
+    plan = client.post("/subscription-plans", headers=headers, json={
+        "name": "1 day · 2 lessons", "price_minor": 100000,
+        "period_days": 1, "lessons_included": 2,
+    })
+    assert plan.status_code == 201, plan.text
+    charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student["id"], "plan_id": plan.json()["id"],
+        "group_id": group_id, "starts_on": start.isoformat(),
+    })
     assert charge.status_code == 201, charge.text
+    paid = client.patch(f"/payments/{charge.json()['payment']['id']}/paid", headers=headers, json={"method": "cash"})
+    assert paid.status_code == 200, paid.text
 
-    excused = client.put(
-        f"/lesson-sessions/{first['id']}/attendance",
-        headers=headers,
-        json={"items": [{"student_id": student["id"], "status": "excused"}]},
-    )
+    excused = client.put(f"/lesson-sessions/{first['id']}/attendance", headers=headers, json={
+        "items": [{"student_id": student["id"], "status": "excused"}],
+    })
     assert excused.status_code == 200, excused.text
+    sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
+    assert sub["used_lessons"] == 0
+    assert sub["remaining_lessons"] == 2
 
-    makeup = client.put(
-        f"/lesson-sessions/{second['id']}/attendance",
-        headers=headers,
-        json={"items": [{"student_id": student["id"], "status": "present"}]},
-    )
-    assert makeup.status_code == 200, makeup.text
-
-    subscription = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
-    assert subscription["used_lessons"] == 0
-    assert subscription["remaining_lessons"] == 2
+    # The calendar period ended yesterday, but the unused lesson is still
+    # available and a normal attendance consumes it from the expired pack.
+    present = client.put(f"/lesson-sessions/{second['id']}/attendance", headers=headers, json={
+        "items": [{"student_id": student["id"], "status": "present"}],
+    })
+    assert present.status_code == 200, present.text
+    sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
+    assert sub["status"] == "expired"
+    assert sub["used_lessons"] == 1
+    assert sub["remaining_lessons"] == 1
 
 
 def test_subscription_and_payment_flow(client):
@@ -3979,7 +3973,7 @@ def test_new_charge_reuses_existing_unpaid_subscription_for_same_tariff(client):
     student = client.post("/students", headers=headers, json={"first_name": "Матвій"}).json()
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "8 занять", "price_minor": 180000, "period_days": 60, "lessons_included": 8,
-        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "makeup",
+        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "dont_consume",
         "late_rule": "consume", "end_rule": "whichever_first", "renewal_trigger": "last_lesson", "allow_debt": True,
     }).json()
 
