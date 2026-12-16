@@ -23,6 +23,21 @@ def upgrade():
     op.execute(sa.text(
         "UPDATE makeup_credits SET status = 'cancelled' WHERE status = 'pending'"
     ))
+    # EXCUSED is never billable, including historical rows created under an
+    # older tariff configuration.
+    op.execute(sa.text("""
+        DELETE FROM subscription_usage su
+        USING attendance a
+        WHERE su.session_id = a.session_id
+          AND su.student_id = a.student_id
+          AND a.status = 'EXCUSED'
+    """))
+    op.execute(sa.text("""
+        DELETE FROM individual_subscription_usage usage
+        USING individual_attendance attendance
+        WHERE usage.session_id = attendance.session_id
+          AND attendance.status = 'excused'
+    """))
 
     # Backfill attended lessons that the former date cutoff left uncharged.
     # Allocate the missing visits to the oldest expired pack first, without
