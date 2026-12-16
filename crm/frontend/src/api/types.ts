@@ -186,7 +186,7 @@ export type ApiSubscriptionPlan = {
   lessons_included: number | null;
   usage_mode: "attendance" | "scheduled" | "period";
   absent_rule: "consume" | "dont_consume" | "choice";
-  excused_rule: "consume" | "dont_consume";
+  excused_rule: "dont_consume";
   late_rule: "consume" | "dont_consume";
   end_rule: "lessons" | "date" | "whichever_first";
   renewal_trigger: "last_lesson" | "date" | "manual";
