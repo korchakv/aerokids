@@ -335,7 +335,7 @@ class SubscriptionPlan(Base):
     lessons_included: Mapped[int | None] = mapped_column(Integer)
     usage_mode: Mapped[str] = mapped_column(String(24), default="attendance", nullable=False)
     absent_rule: Mapped[str] = mapped_column(String(24), default="choice", nullable=False)
-    excused_rule: Mapped[str] = mapped_column(String(24), default="makeup", nullable=False)
+    excused_rule: Mapped[str] = mapped_column(String(24), default="dont_consume", nullable=False)
     late_rule: Mapped[str] = mapped_column(String(24), default="consume", nullable=False)
     end_rule: Mapped[str] = mapped_column(String(24), default="whichever_first", nullable=False)
     renewal_trigger: Mapped[str] = mapped_column(String(24), default="last_lesson", nullable=False)

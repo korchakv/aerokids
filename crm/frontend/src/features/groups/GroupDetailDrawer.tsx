@@ -224,7 +224,7 @@ export function GroupDetailDrawer({
         const due = studentPayments.find((item) => item.status === "overdue") ?? studentPayments.find((item) => item.status === "pending");
         return <article className="groupMemberCard" key={studentId}>
           <div className="groupMemberTop"><span className="candidateAvatar">{student?.child?.[0] ?? "?"}</span><div><b>{student?.child ?? "Учень"}</b><small>{student?.age ?? "—"} років · {student?.parent ?? "Контакт не вказано"}</small></div></div>
-          <div className="groupMemberMetrics"><span>Оплата <b>{due ? (due.status === "overdue" ? "прострочена" : "очікується") : "✓"}</b></span><span>До дати <b>{due?.dueDate ? new Date(due.dueDate).toLocaleDateString("uk-UA") : "—"}</b></span></div>
+          <div className="groupMemberMetrics"><span>Оплата <b>{due ? (due.status === "overdue" ? "прострочена" : "очікується") : "✓"}</b></span><span>Наступна оплата <b>—</b></span></div>
           <button className="link" onClick={() => onOpenStudent(studentId)}>Відкрити учня →</button>
         </article>;
       })}</div>}
@@ -262,11 +262,11 @@ export function GroupDetailDrawer({
               <button className="groupMemberMetricButton paymentMetric groupRosterPayment" onClick={() => onOpenStudentPayments(member.student_id, latestPayment?.id)}>
                 <span className="groupRosterMetricHead"><small>Оплата</small><b className={"groupPaymentBadge " + member.billing.status}>{billingLabel}</b></span>
                 <span className="groupRosterPlan"><b>{member.billing.plan_name ?? "Тариф не вказано"}</b>{usage && <small>{usage} занять{remaining != null ? " · залишилось " + remaining : ""}</small>}</span>
-                <span className="groupRosterPaymentFooter"><small>{member.billing.subscription_ends_on ? "До " + new Date(member.billing.subscription_ends_on + "T00:00:00").toLocaleDateString("uk-UA") : "Без дати завершення"}</small><b className={member.billing.amount_due_minor > 0 ? "debt" : "paid"}>{member.billing.amount_due_minor > 0 ? "Борг " + money(member.billing.amount_due_minor / 100) : "Оплачено"}</b></span>
+                <span className="groupRosterPaymentFooter"><small>{member.billing.next_due_date ? "Оплатити до " + new Date(member.billing.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "Дата оплати ще не настала"}</small><b className={member.billing.amount_due_minor > 0 ? "debt" : "paid"}>{member.billing.amount_due_minor > 0 ? "Борг " + money(member.billing.amount_due_minor / 100) : "Оплачено"}</b></span>
               </button>
               {member.payments.length > 0 && <details className="memberPayments memberPaymentsInline groupRosterHistory">
                 <summary>Історія оплат ({member.payments.length})</summary>
-                <div>{member.payments.map((payment) => <button className="memberPaymentHistoryRow" key={payment.id} onClick={() => onOpenStudentPayments(member.student_id, payment.id)}><span>{payment.note ?? "Нарахування"}<small>{payment.due_date ? "До " + new Date(payment.due_date + "T00:00:00").toLocaleDateString("uk-UA") : "Без дати"}</small></span><b>{money(payment.adjusted_amount_minor / 100)}<small>{payment.balance_minor > 0 ? "Залишок " + money(payment.balance_minor / 100) : payment.status === "cancelled" ? "Скасовано" : payment.status === "refunded" ? "Повернено" : "Сплачено"}</small></b></button>)}</div>
+                <div>{member.payments.map((payment) => <button className="memberPaymentHistoryRow" key={payment.id} onClick={() => onOpenStudentPayments(member.student_id, payment.id)}><span>{payment.note ?? "Нарахування"}<small>{payment.paid_at ? "Оплачено: " + new Date(payment.paid_at).toLocaleDateString("uk-UA") : payment.status === "pending" ? "Очікує оплати" : "—"}</small></span><b>{money(payment.adjusted_amount_minor / 100)}<small>{payment.balance_minor > 0 ? "Залишок " + money(payment.balance_minor / 100) : payment.status === "cancelled" ? "Скасовано" : payment.status === "refunded" ? "Повернено" : "Сплачено"}</small></b></button>)}</div>
               </details>}
             </div> : <div className="groupMemberFinanceCell groupRosterFinance"><span className="groupMemberMetricStatic"><small>Оплата</small><b>Приховано для ролі</b><em>Фінансові дані недоступні</em></span></div>}
           </article>;

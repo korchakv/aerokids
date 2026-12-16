@@ -109,6 +109,15 @@ def _create_group_renewal(
     ))
     if existing is not None:
         return
+    existing_successor = db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id == subscription.group_id,
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1))
+    if existing_successor is not None:
+        return
     student = crm.scoped_get(db, Student, org_id, subscription.student_id)
     if student.student_status != StudentStatus.ACTIVE:
         return
@@ -119,10 +128,11 @@ def _create_group_renewal(
         subscription.group_id,
         hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1),
     )
+    # Overpayments stay attached to their original payment and do not fund a new pack.
     credit_before = max(0, subscription.credit_minor)
-    applied_credit = min(credit_before, plan.price_minor)
-    carry_credit = max(0, credit_before - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     child = StudentSubscription(
         organization_id=org_id,
         student_id=subscription.student_id,
@@ -164,7 +174,6 @@ def _create_group_renewal(
         payment_id=payment.id,
         parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", subscription.student_id, "subscription.renewed_after_finalized_lesson", {
         "session_id": str(session.id),
@@ -201,12 +210,7 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
     for mark in marks:
         eligible = hardening._eligible_subscription(db, org_id, mark.student_id, lesson_date, session.group_id)
         plan = eligible[1] if eligible else None
-        hardening._sync_excused_makeup(db, org_id, session, mark.student_id, plan, mark.status)
-        if mark.status in {AttendanceStatus.PRESENT, AttendanceStatus.LATE}:
-            hardening._consume_oldest_makeup(db, org_id, mark.student_id, session.id, lesson_date)
         explicit = decisions.get(mark.student_id)
-        # Completing a makeup closes the excused absence; the attended makeup
-        # itself still consumes one lesson from the eligible subscription.
         if eligible is not None and hardening._should_consume(plan, mark.status, explicit):
             subscription, plan = eligible
             db.add(SubscriptionUsage(
@@ -387,15 +391,24 @@ def _renew_individual(
         StudentSubscription.status != SubscriptionStatus.CANCELLED,
     )) is not None:
         return
+    if db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id.is_(None),
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1)) is not None:
+        return
     student = crm.scoped_get(db, Student, org_id, subscription.student_id)
     if student.student_status != StudentStatus.ACTIVE:
         return
     organization = crm.require_organization(db, org_id)
     next_start = _individual_next_start(db, org_id, session)
+    # Historical overpayments stay on the original subscription/payment.
     credit_before = max(0, subscription.credit_minor)
-    applied_credit = min(credit_before, plan.price_minor)
-    carry_credit = max(0, credit_before - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     child = StudentSubscription(
         organization_id=org_id,
         student_id=student.id,
@@ -437,7 +450,6 @@ def _renew_individual(
         payment_id=payment.id,
         parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", student.id, "subscription.individual_renewal", {
         "session_id": str(session.id),

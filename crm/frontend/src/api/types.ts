@@ -116,6 +116,9 @@ export type WorkspaceStudent = {
       lessons_included: number | null;
       status: "expired";
     } | null;
+    total_paid_lessons?: number | null;
+    total_used_lessons?: number | null;
+    total_remaining_lessons?: number | null;
     next_due_date: string | null;
   } | null;
 };
@@ -183,7 +186,7 @@ export type ApiSubscriptionPlan = {
   lessons_included: number | null;
   usage_mode: "attendance" | "scheduled" | "period";
   absent_rule: "consume" | "dont_consume" | "choice";
-  excused_rule: "consume" | "dont_consume" | "makeup";
+  excused_rule: "dont_consume";
   late_rule: "consume" | "dont_consume";
   end_rule: "lessons" | "date" | "whichever_first";
   renewal_trigger: "last_lesson" | "date" | "manual";

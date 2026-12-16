@@ -23,7 +23,6 @@ from app.models.core import (
     LessonSession,
     LessonStatus,
     Location,
-    MakeupCredit,
     Organization,
     OrganizationMembership,
     Payment,
@@ -559,6 +558,17 @@ def run_billing_renewals(
             if existing_child is not None:
                 current = existing_child
                 continue
+            existing_successor = db.scalar(select(StudentSubscription).where(
+                StudentSubscription.organization_id == org_id,
+                StudentSubscription.student_id == current.student_id,
+                StudentSubscription.group_id == current.group_id,
+                StudentSubscription.starts_on > current.starts_on,
+                StudentSubscription.status != SubscriptionStatus.CANCELLED,
+            ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at).limit(1))
+            if existing_successor is not None:
+                # A manual charge already provides the next pack. Leave it
+                # intact instead of creating a duplicate auto-renewal.
+                break
 
             student = scoped_get(db, Student, org_id, current.student_id)
             if student.student_status != StudentStatus.ACTIVE:
@@ -588,10 +598,10 @@ def run_billing_renewals(
                 current.group_id,
                 current.ends_on + timedelta(days=1),
             )
-            available_credit = max(0, current.credit_minor)
-            applied_credit = min(available_credit, plan.price_minor)
-            carry_credit = max(0, available_credit - applied_credit)
-            amount_due = max(0, plan.price_minor - applied_credit)
+            # Overpayments stay attached to their original payment; they never fund a new pack.
+            applied_credit = 0
+            carry_credit = 0
+            amount_due = plan.price_minor
 
             next_subscription = StudentSubscription(
                 organization_id=org_id,
@@ -626,7 +636,6 @@ def run_billing_renewals(
             )
             db.add(payment)
             db.flush()
-            current.credit_minor = 0
             if current.ends_on < today:
                 current.status = SubscriptionStatus.EXPIRED
             record_audit(

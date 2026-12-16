@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { UiIcon } from "../../components/UiIcon";
-import type { ApiPaymentReminder, ApiStudentSubscription } from "../../api";
+import type { ApiPaymentReminder, ApiStudentSubscription, WorkspaceStudent } from "../../api";
 import type { EntityId, Lead } from "../leads/model";
 import type { PaymentDemo, PlanDemo } from "./model";
 
@@ -19,6 +19,7 @@ type PaymentsViewProps = {
   onLoadPaymentArchive: (studentId: string) => Promise<PaymentDemo[]>;
   plans: PlanDemo[];
   subscriptions: ApiStudentSubscription[];
+  studentBilling: Record<string, WorkspaceStudent["billing"]>;
   leads: Lead[];
   paymentTotals: PaymentTotals;
   paymentCounts: PaymentCounts;
@@ -62,6 +63,7 @@ export function PaymentsView({
   onLoadPaymentArchive,
   plans,
   subscriptions,
+  studentBilling,
   leads,
   paymentTotals,
   paymentCounts,
@@ -137,10 +139,10 @@ export function PaymentsView({
         : undefined;
       const aSubscription = subscriptionFor(a);
       const bSubscription = subscriptionFor(b);
-      // The current paid/paused subscription with unused lessons is the primary
-      // record for a student. Future cancelled renewals belong in the archive.
+      // Any non-cancelled pack with an unused balance stays visible,
+      // including a calendar-expired pack whose lessons carry forward.
       const priority = (payment: PaymentDemo, subscription: ApiStudentSubscription | undefined) => {
-        if (subscription && ["active", "paused"].includes(subscription.status) && (subscription.remaining_lessons ?? 0) > 0) return 0;
+        if (subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0) return 0;
         if (payment.status !== "cancelled") return 1;
         return 2;
       };
@@ -185,38 +187,55 @@ export function PaymentsView({
         </div>
         {error && <div className="registryError" role="alert">{error}</div>}
         <div className={"paymentTable " + (loading ? "registryLoading" : "")}>
-          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>До дати</span><span>Статус</span><span>Дії</span></div>
+          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>Наступна оплата</span><span>Статус</span><span>Дії</span></div>
           {!loading && payments.length === 0 && <div className="emptyState">{query.trim() || statusFilter !== "all" || overdueFilter !== "all" ? "За цим фільтром оплат не знайдено." : "Оплат поки немає."}</div>}
           {loading && payments.length === 0 && <div className="emptyState">Завантаження оплат…</div>}
           {paymentGroups.map((group) => {
             const expanded = expandedArchiveIds.includes(group.studentId);
             const historyPayments = archiveCache[group.studentId] ?? [];
-            const primaryActivePayments = group.items.filter((payment) => {
+            const primaryUnspentPayments = group.items.filter((payment) => {
               if (!payment.subscriptionId) return false;
               const subscription = subscriptions.find((item) => item.id === payment.subscriptionId);
-              return Boolean(subscription && ["active", "paused"].includes(subscription.status) && (subscription.remaining_lessons ?? 0) > 0);
+              return Boolean(subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0);
             });
+            // Always keep the latest real payment visible, even if its pack is
+            // upcoming or its lesson balance has not yet been projected.
+            const latestNonCancelledPayment = [...group.items]
+              .filter((payment) => payment.status !== "cancelled")
+              .sort((a, b) => (b.paidAt ?? b.dueDate).localeCompare(a.paidAt ?? a.dueDate))[0];
+            if (latestNonCancelledPayment && !primaryUnspentPayments.some((payment) => payment.id === latestNonCancelledPayment.id)) {
+              primaryUnspentPayments.push(latestNonCancelledPayment);
+            }
+            const totalRemainingLessons = studentBilling[group.studentId]?.total_remaining_lessons ?? subscriptions
+              .filter((item) => item.student_id === group.studentId && item.status !== "cancelled")
+              .reduce((total, item) => total + (item.remaining_lessons ?? 0), 0);
             const visiblePayments = expanded
               ? [...group.items, ...historyPayments.filter((item) => !group.items.some((latest) => latest.id === item.id))]
-              : primaryActivePayments.length > 0
-                ? primaryActivePayments
+              : primaryUnspentPayments.length > 0
+                ? primaryUnspentPayments
                 : [group.items.find((payment) => payment.status !== "cancelled") ?? group.items[0]].filter((payment): payment is PaymentDemo => Boolean(payment));
             return <div className="paymentStudentGroup" key={group.studentId}>
+              {totalRemainingLessons > 0 && <div className="paymentStudentBalance"><b>Загальний залишок занять: {totalRemainingLessons}</b></div>}
               {visiblePayments.map((payment) => {
             const student = leads.find((lead) => lead.id === payment.studentId);
             const plan = plans.find((item) => item.id === payment.planId);
             const subscription = payment.subscriptionId ? subscriptions.find((item) => item.id === payment.subscriptionId) : undefined;
-            const statusLabel = payment.status === "paid" ? "Сплачено" : payment.status === "overdue" ? "Прострочено" : payment.status === "refunded" ? "Повернено" : payment.status === "cancelled" ? "Скасовано" : "Очікується";
+            const studentBillingSummary = studentBilling[group.studentId];
+            const studentRemainingLessons = studentBillingSummary?.total_remaining_lessons ?? 0;
+            const effectivePaymentStatus = payment.status === "overdue" && (studentRemainingLessons !== 1 || !studentBillingSummary?.next_due_date)
+              ? "pending"
+              : payment.status;
+            const statusLabel = effectivePaymentStatus === "paid" ? "Сплачено" : effectivePaymentStatus === "overdue" ? "Прострочено" : effectivePaymentStatus === "refunded" ? "Повернено" : effectivePaymentStatus === "cancelled" ? "Скасовано" : "Очікується";
             const studentName = payment.studentName ?? student?.child ?? "Учень";
             const studentPhone = payment.studentPhone ?? student?.childPhone;
             const contactName = payment.contactName ?? student?.parent ?? "Не вказано";
             const contactPhone = payment.contactPhone ?? student?.phone;
             return <div id={"payment-" + payment.id} className={"paymentRow " + (focusedPaymentId === payment.id ? "paymentFocused" : "")} key={payment.id}>
-              <span className="paymentIdentity"><b>{studentName}</b><small>Дитина{studentPhone ? " · " + formatPhone(studentPhone) : ""}</small><small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription && <small className="paymentHistoryMeta">Період: {new Date(subscription.starts_on + "T00:00:00").toLocaleDateString("uk-UA")} — {subscription.ends_on ? new Date(subscription.ends_on + "T00:00:00").toLocaleDateString("uk-UA") : "без кінцевої дати"}</small>}{subscription?.status === "expired" && <small className="paymentHistoryMeta">Абонемент завершено</small>}</span>
+              <span className="paymentIdentity"><b>{studentName}</b><small>Дитина{studentPhone ? " · " + formatPhone(studentPhone) : ""}</small><small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription?.status === "expired" && (subscription.remaining_lessons ?? 0) > 0 && <small className="paymentHistoryMeta">Невикористані заняття збережені</small>}</span>
               <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); const remaining = subscription.remaining_lessons ?? (included !== null ? Math.max(0, included - subscription.used_lessons) : null); return included !== null ? <small className="paymentLessonUsage">Відвідано: {subscription.used_lessons} · Залишилось: {remaining ?? "—"} із {included}</small> : null; })()}</span>
-              <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : payment.creditAmount > 0 ? <>Кредит: {money(payment.creditAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Кредит обліковується на цьому платежі</em>}</span>
-              <span>{payment.dueDate ? new Date(payment.dueDate + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
-              <span className={"paymentStatus " + payment.status}>{statusLabel}</span>
+              <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
+              <span>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
+              <span className={"paymentStatus " + effectivePaymentStatus}>{statusLabel}</span>
               <span className="paymentActions">
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link payAction" onClick={() => onMarkPaymentPaid(payment.id)}>Сплатити повністю</button>}
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "partial")}>Часткова</button>}

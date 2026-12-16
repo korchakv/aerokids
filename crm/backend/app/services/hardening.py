@@ -22,7 +22,6 @@ from app.models.core import (
     LessonSession,
     LessonStatus,
     Location,
-    MakeupCredit,
     Organization,
     OrganizationMembership,
     Payment,
@@ -52,7 +51,6 @@ from app.models.hardening import (
     LessonDerivedBilling,
     LessonFinalization,
     LessonResourceAssignment,
-    MakeupCompletionLink,
     Room,
     StaffCapability,
     TrialResourceAssignment,
@@ -1240,17 +1238,17 @@ def _eligible_subscription(
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
-        StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
         StudentSubscription.starts_on <= lesson_date,
     ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)))
     for subscription in rows:
+        if subscription.status not in {SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED}:
+            continue
         if subscription.group_id is not None and group_id is not None and subscription.group_id != group_id:
             continue
         if subscription.group_id is not None and group_id is None:
             continue
         plan = crm.scoped_get(db, SubscriptionPlan, org_id, subscription.plan_id)
-        if subscription.ends_on is not None and plan.end_rule in {"date", "whichever_first"} and lesson_date > subscription.ends_on:
-            continue
+        # Calendar expiry closes the period, not the unused lesson balance.
         included = subscription.lessons_included if subscription.lessons_included is not None else plan.lessons_included
         if included is not None and _subscription_used_units(db, org_id, subscription.id) >= included:
             continue
@@ -1264,7 +1262,7 @@ def _should_consume(plan: SubscriptionPlan, status: AttendanceStatus, explicit: 
     if status == AttendanceStatus.LATE:
         return plan.late_rule == "consume"
     if status == AttendanceStatus.EXCUSED:
-        return plan.excused_rule == "consume"
+        return False
     if status == AttendanceStatus.ABSENT:
         if plan.absent_rule == "consume":
             return True
@@ -1272,47 +1270,6 @@ def _should_consume(plan: SubscriptionPlan, status: AttendanceStatus, explicit: 
             return False
         return bool(explicit)
     return False
-
-
-def _sync_excused_makeup(db: Session, org_id: UUID, session: LessonSession, student_id: UUID, plan: SubscriptionPlan | None, status: AttendanceStatus) -> None:
-    existing = db.scalar(select(MakeupCredit).where(
-        MakeupCredit.organization_id == org_id,
-        MakeupCredit.original_session_id == session.id,
-        MakeupCredit.student_id == student_id,
-    ))
-    if status == AttendanceStatus.EXCUSED and plan is not None and plan.excused_rule == "makeup":
-        expires_on = None
-        if plan.makeup_expiry_days:
-            expires_on = _local_date(db, org_id, session.starts_at) + timedelta(days=plan.makeup_expiry_days)
-        if existing is None:
-            db.add(MakeupCredit(
-                organization_id=org_id, student_id=student_id, original_session_id=session.id,
-                status="pending", expires_on=expires_on,
-            ))
-        elif existing.status == "cancelled":
-            existing.status = "pending"
-            existing.expires_on = expires_on
-    elif existing is not None and existing.status == "pending":
-        existing.status = "cancelled"
-
-
-def _consume_oldest_makeup(db: Session, org_id: UUID, student_id: UUID, target_session_id: UUID, on_date: date) -> bool:
-    credit = db.scalar(select(MakeupCredit).where(
-        MakeupCredit.organization_id == org_id,
-        MakeupCredit.student_id == student_id,
-        MakeupCredit.status == "pending",
-        MakeupCredit.original_session_id != target_session_id,
-        (MakeupCredit.expires_on.is_(None) | (MakeupCredit.expires_on >= on_date)),
-    ).order_by(MakeupCredit.created_at))
-    if credit is None:
-        return False
-    credit.status = "completed"
-    credit.target_session_id = target_session_id
-    credit.completed_at = datetime.now(timezone.utc)
-    db.add(MakeupCompletionLink(
-        organization_id=org_id, target_session_id=target_session_id, makeup_credit_id=credit.id,
-    ))
-    return True
 
 
 def _renew_from_group_session(
@@ -1337,16 +1294,26 @@ def _renew_from_group_session(
     ))
     if existing is not None:
         return
+    existing_successor = db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id == subscription.group_id,
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1))
+    if existing_successor is not None:
+        return
     student = crm.scoped_get(db, Student, org_id, subscription.student_id)
     if student.student_status != StudentStatus.ACTIVE:
         return
     organization = crm.require_organization(db, org_id)
     after_date = _local_date(db, org_id, session.starts_at) + timedelta(days=1)
     next_start = crm._first_planned_lesson_date(db, org_id, subscription.group_id, after_date)
+    # The previous payment's overpayment is historical and cannot pay for this pack.
     credit_before = max(0, subscription.credit_minor)
-    applied_credit = min(credit_before, plan.price_minor)
-    carry_credit = max(0, credit_before - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     child = StudentSubscription(
         organization_id=org_id, student_id=subscription.student_id, plan_id=plan.id,
         group_id=subscription.group_id, status=SubscriptionStatus.ACTIVE, starts_on=next_start,
@@ -1371,7 +1338,6 @@ def _renew_from_group_session(
         organization_id=org_id, session_id=session.id, parent_subscription_id=subscription.id,
         renewal_subscription_id=child.id, payment_id=payment.id, parent_credit_before_minor=credit_before,
     ))
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     crm.record_audit(db, org_id, "student", subscription.student_id, "subscription.renewed_after_finalized_lesson", {
         "session_id": str(session.id), "subscription_id": str(child.id), "payment_id": str(payment.id),
@@ -1400,21 +1366,6 @@ def _reopen_group_lesson_no_commit(db: Session, org_id: UUID, session: LessonSes
         child.status = SubscriptionStatus.CANCELLED
         parent.credit_minor = link.parent_credit_before_minor
         parent.status = SubscriptionStatus.ACTIVE
-        db.delete(link)
-
-    makeup_links = list(db.scalars(select(MakeupCompletionLink).where(
-        MakeupCompletionLink.organization_id == org_id,
-        MakeupCompletionLink.target_session_id == session.id,
-    )))
-    for link in makeup_links:
-        credit = db.scalar(select(MakeupCredit).where(
-            MakeupCredit.organization_id == org_id,
-            MakeupCredit.id == link.makeup_credit_id,
-        ))
-        if credit is not None:
-            credit.status = "pending"
-            credit.target_session_id = None
-            credit.completed_at = None
         db.delete(link)
 
     db.execute(delete(SubscriptionUsage).where(
@@ -1456,11 +1407,6 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
     for mark in marks:
         eligible = _eligible_subscription(db, org_id, mark.student_id, lesson_date, session.group_id)
         plan = eligible[1] if eligible else None
-        _sync_excused_makeup(db, org_id, session, mark.student_id, plan, mark.status)
-        if mark.status in {AttendanceStatus.PRESENT, AttendanceStatus.LATE}:
-            _consume_oldest_makeup(db, org_id, mark.student_id, session.id, lesson_date)
-        # Completing a makeup closes the excused absence; the attended makeup
-        # itself still consumes one lesson from the eligible subscription.
         if eligible is not None and _should_consume(plan, mark.status, getattr(mark, "consume_lesson", None)):
             subscription, plan = eligible
             usage = SubscriptionUsage(

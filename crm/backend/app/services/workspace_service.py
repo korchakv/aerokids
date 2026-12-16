@@ -16,6 +16,8 @@ from app.models.core import (
     Group,
     GroupStaff,
     Location,
+    LessonSession,
+    LessonStatus,
     Organization,
     Payment,
     PaymentTransaction,
@@ -747,18 +749,27 @@ def paginate_student_overview(
         for item in items:
             student_id = item["student_id"]
             student_subscriptions = subscriptions_by_student.get(student_id, [])
+            def has_unspent_pack(subscription: StudentSubscription) -> bool:
+                included = subscription.lessons_included
+                return included is None or usage_by_subscription.get(subscription.id, 0) < included
+
+            # Carry-forward packs are consumed oldest-first, even after their
+            # calendar period has ended. Prefer the oldest available pack over
+            # a newer or future purchase so the registry matches attendance.
             current_candidates = [
                 subscription for subscription in student_subscriptions
-                if subscription.status in {SubscriptionStatus.ACTIVE, SubscriptionStatus.PAUSED}
+                if subscription.status in {SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED}
                 and subscription.starts_on <= today
-                and (subscription.ends_on is None or subscription.ends_on >= today)
+                and has_unspent_pack(subscription)
             ]
             upcoming_candidates = [
                 subscription for subscription in student_subscriptions
-                if subscription.status == SubscriptionStatus.ACTIVE and subscription.starts_on > today
+                if subscription.status == SubscriptionStatus.ACTIVE
+                and subscription.starts_on > today
+                and has_unspent_pack(subscription)
             ]
             selected = (
-                max(current_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
+                min(current_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
                 or min(upcoming_candidates, key=lambda row: (row.starts_on, row.created_at), default=None)
                 or max(student_subscriptions, key=lambda row: (row.starts_on, row.created_at), default=None)
             )
@@ -786,11 +797,51 @@ def paginate_student_overview(
                         "status": "expired",
                     }
 
-            student_payments = payments_by_student.get(student_id, [])
-            pending_dates = [
-                payment.due_date for payment in student_payments
-                if financials_by_payment[payment.id]["balance"] > 0 and payment.due_date is not None
-            ]
+            total_paid_lessons = 0
+            total_used_lessons = 0
+            total_remaining_lessons = 0
+            for subscription in student_subscriptions:
+                if subscription.status == SubscriptionStatus.CANCELLED:
+                    continue
+                included_for_period = subscription.lessons_included
+                if included_for_period is None or included_for_period <= 0:
+                    continue
+                used_for_period = usage_by_subscription.get(subscription.id, 0)
+                charges_for_period = payments_by_subscription.get(subscription.id, [])
+                adjusted_for_period = sum(financials_by_payment[payment.id]["adjusted"] for payment in charges_for_period)
+                net_paid_for_period = sum(financials_by_payment[payment.id]["net_paid"] for payment in charges_for_period)
+                unit_price_for_period = subscription.lesson_unit_price_minor
+                if unit_price_for_period is None:
+                    unit_price_for_period = int(round(max(0, subscription.price_minor - subscription.discount_minor) / included_for_period))
+                paid_for_period = min(
+                    included_for_period,
+                    net_paid_for_period // unit_price_for_period,
+                ) if unit_price_for_period and unit_price_for_period > 0 else 0
+                total_paid_lessons += paid_for_period
+                total_used_lessons += used_for_period
+                total_remaining_lessons += max(0, paid_for_period - used_for_period)
+
+            # Ask for the next payment only when exactly one paid lesson remains.
+            # The due date is the next scheduled lesson, not the subscription's
+            # calendar end date or an arbitrary invoice deadline.
+            next_due_date = None
+            if total_remaining_lessons == 1:
+                next_session = db.scalar(
+                    select(LessonSession.starts_at)
+                    .join(Enrollment, Enrollment.group_id == LessonSession.group_id)
+                    .where(
+                        Enrollment.organization_id == org_id,
+                        Enrollment.student_id == student_id,
+                        Enrollment.status == EnrollmentStatus.ACTIVE,
+                        LessonSession.organization_id == org_id,
+                        LessonSession.status == LessonStatus.SCHEDULED,
+                        LessonSession.starts_at > datetime.now(timezone.utc),
+                    )
+                    .order_by(LessonSession.starts_at.asc())
+                    .limit(1)
+                )
+                if next_session is not None:
+                    next_due_date = next_session.astimezone(ZoneInfo(rows[0].organization_timezone or "Europe/Kyiv")).date()
             if selected is None:
                 item["billing"] = {
                     "paid_lessons": None,
@@ -800,7 +851,10 @@ def paginate_student_overview(
                     "subscription_ends_on": None,
                     "subscription_status": None,
                     "previous_period": None,
-                    "next_due_date": min(pending_dates, default=None),
+                    "total_paid_lessons": None,
+                    "total_used_lessons": None,
+                    "total_remaining_lessons": None,
+                    "next_due_date": next_due_date,
                 }
                 continue
 
@@ -817,12 +871,7 @@ def paginate_student_overview(
                     finance = financials_by_payment[charge.id]
                     adjusted_amount = finance["adjusted"]
                     net_paid = finance["net_paid"]
-                    applied_credit = (
-                        max(0, selected.price_minor - selected.discount_minor - adjusted_amount)
-                        if selected.renewal_of_id is not None
-                        else 0
-                    )
-                    paid_lessons = min(included, (net_paid + applied_credit) // unit_price)
+                    paid_lessons = min(included, net_paid // unit_price)
 
             item["billing"] = {
                 "paid_lessons": paid_lessons,
@@ -832,7 +881,10 @@ def paginate_student_overview(
                 "subscription_ends_on": selected.ends_on,
                 "subscription_status": selected.status.value,
                 "previous_period": previous_period,
-                "next_due_date": min(pending_dates, default=None),
+                "total_paid_lessons": total_paid_lessons,
+                "total_used_lessons": total_used_lessons,
+                "total_remaining_lessons": total_remaining_lessons,
+                "next_due_date": next_due_date,
             }
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 

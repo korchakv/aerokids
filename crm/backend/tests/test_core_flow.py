@@ -1,4 +1,11 @@
 from datetime import date, timedelta
+from uuid import UUID
+
+from sqlalchemy import select
+
+from app.db.session import SessionLocal
+from app.models.core import LessonSession, Payment, PaymentTransaction, StudentSubscription, SubscriptionPlan
+from app.services import hardening
 
 def create_org(client, name, slug):
     response = client.post("/organizations", json={"name": name, "slug": slug})
@@ -913,7 +920,7 @@ def test_attendance_rejects_student_from_another_group(client):
     assert response.status_code == 409
 
 
-def test_attendance_consumes_subscription_and_creates_makeup(client):
+def test_attendance_consumes_subscription_and_excused_absence_is_free(client):
     org = create_org(client, "Usage School", "usage-school")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Оля"}).json()
@@ -921,7 +928,7 @@ def test_attendance_consumes_subscription_and_creates_makeup(client):
     group_id = client.post("/groups/form", headers=headers, json={"name": "Usage Group", "capacity": 8, "student_ids": [student["id"]]}).json()["group"]["id"]
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "4 заняття", "price_minor": 100000, "period_days": 30, "lessons_included": 4,
-        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "makeup",
+        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "dont_consume",
         "late_rule": "consume", "end_rule": "whichever_first", "renewal_trigger": "last_lesson", "allow_debt": True,
     }).json()
     charge = client.post("/billing/charges", headers=headers, json={
@@ -943,8 +950,7 @@ def test_attendance_consumes_subscription_and_creates_makeup(client):
     lesson2 = client.post("/lesson-sessions", headers=headers, json={"group_id": group_id, "starts_at": f"{(date.today() + timedelta(days=2)).isoformat()}T17:00:00+03:00"}).json()
     assert client.put(f"/lesson-sessions/{lesson2['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "present"}]}).status_code == 200
     subs = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()
-    # A makeup closes the excused absence, but the actual attendance is still
-    # a normal lesson and consumes one lesson from the active subscription.
+    # A later ordinary attendance consumes one lesson; no makeup is created.
     assert subs[0]["used_lessons"] == 1 and subs[0]["remaining_lessons"] == 3, subs[0]
     # Re-saving the same attendance must not create a duplicate deduction.
     assert client.put(f"/lesson-sessions/{lesson2['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "present"}]}).status_code == 200
@@ -1101,7 +1107,7 @@ def test_subscription_starts_from_first_planned_lesson(client):
     assert charge.json()["subscription"]["ends_on"] == (first_date + timedelta(days=29)).isoformat()
 
 
-def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
+def test_change_tariff_now_keeps_overpayment_on_original_payment(client):
     org = create_org(client, "Immediate Tariff Credit", "immediate-tariff-credit")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Матвій"}).json()
@@ -1170,8 +1176,8 @@ def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
     assert body["payment"]["paid_minor"] == 240000
     assert body["payment"]["credit_minor"] == 35000
 
-    # Seven remaining lessons are charged at the new unit price. On the last
-    # one, auto-renewal applies the 350 UAH credit to the next 2000 UAH period.
+    # The overpayment stays attached to the previous payment. The next pack
+    # is charged at its full tariff price and receives no money credit.
     for offset in range(2, 9):
         lesson_date = date.today() + timedelta(days=offset)
         lesson = client.post(
@@ -1191,11 +1197,26 @@ def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
     next_subscription = subscriptions[0]
     assert next_subscription["renewal_of_id"] == subscription_id
     assert next_subscription["price_minor"] == 200000
+    assert next_subscription["credit_minor"] == 0
+    previous_subscription = next(item for item in subscriptions if item["id"] == subscription_id)
+    assert previous_subscription["credit_minor"] == 35000
 
     payments = client.get(f"/payments?student_id={student['id']}", headers=headers).json()
     next_payment = next(item for item in payments if item["subscription_id"] == next_subscription["id"])
-    assert next_payment["amount_minor"] == 165000
-    assert next_payment["balance_minor"] == 165000
+    with SessionLocal() as db:
+        child_id = UUID(next_subscription["id"])
+        child_row = db.get(StudentSubscription, child_id)
+        child_plan = db.get(SubscriptionPlan, UUID(next_subscription["plan_id"]))
+        child_payment_rows = list(db.scalars(select(Payment).where(Payment.subscription_id == child_id)))
+        child_payment_debug = []
+        for payment_row in child_payment_rows:
+            txns = list(db.scalars(select(PaymentTransaction).where(PaymentTransaction.payment_id == payment_row.id)))
+            child_payment_debug.append({"id": str(payment_row.id), "amount_minor": payment_row.amount_minor, "transactions": [(str(item.kind), item.amount_minor) for item in txns]})
+    assert next_payment["amount_minor"] == 200000, (
+        f"api_payment={next_payment}, child_price={child_row.price_minor if child_row else None}, "
+        f"plan_price={child_plan.price_minor if child_plan else None}, db_payments={child_payment_debug}"
+    )
+    assert next_payment["balance_minor"] == 200000
 
 
 def test_change_tariff_now_can_create_debt(client):
@@ -1248,60 +1269,90 @@ def test_change_tariff_now_can_create_debt(client):
     assert body["payment"]["balance_minor"] == 35000
 
 
-def test_excused_makeup_can_be_used_after_subscription_end(client):
-    org = create_org(client, "Makeup After End", "makeup-after-end")
+def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(client):
+    org = create_org(client, "Carry Forward School", "carry-forward-school")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Софія"}).json()
     client.patch(f"/students/{student['id']}/crm-status", headers=headers, json={"crm_status": "waiting_for_group"})
     group_id = client.post(
         "/groups/form",
         headers=headers,
-        json={"name": "Makeup Group", "capacity": 8, "student_ids": [student["id"]]},
+        json={"name": "Carry Forward Group", "capacity": 8, "student_ids": [student["id"]]},
     ).json()["group"]["id"]
     start = date.today()
-    first = client.post(
-        "/lesson-sessions",
-        headers=headers,
-        json={"group_id": group_id, "starts_at": start.isoformat() + "T17:00:00+03:00"},
-    ).json()
+    first = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id, "starts_at": start.isoformat() + "T17:00:00+03:00",
+    }).json()
     second_date = start + timedelta(days=1)
-    second = client.post(
-        "/lesson-sessions",
-        headers=headers,
-        json={"group_id": group_id, "starts_at": second_date.isoformat() + "T17:00:00+03:00"},
-    ).json()
-    plan = client.post(
-        "/subscription-plans",
-        headers=headers,
-        json={
-            "name": "1 day makeup", "price_minor": 100000, "period_days": 1, "lessons_included": 2,
-            "excused_rule": "makeup",
-        },
-    ).json()
-    charge = client.post(
-        "/billing/charges",
-        headers=headers,
-        json={"student_id": student["id"], "plan_id": plan["id"], "group_id": group_id, "starts_on": start.isoformat()},
-    )
+    second = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id, "starts_at": second_date.isoformat() + "T17:00:00+03:00",
+    }).json()
+    plan = client.post("/subscription-plans", headers=headers, json={
+        "name": "1 day · 2 lessons", "price_minor": 100000,
+        "period_days": 1, "lessons_included": 2,
+    })
+    assert plan.status_code == 201, plan.text
+    charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student["id"], "plan_id": plan.json()["id"],
+        "group_id": group_id, "starts_on": start.isoformat(),
+    })
     assert charge.status_code == 201, charge.text
+    paid = client.patch(f"/payments/{charge.json()['payment']['id']}/paid", headers=headers, json={"method": "cash"})
+    assert paid.status_code == 200, paid.text
 
-    excused = client.put(
-        f"/lesson-sessions/{first['id']}/attendance",
-        headers=headers,
-        json={"items": [{"student_id": student["id"], "status": "excused"}]},
-    )
+    excused = client.put(f"/lesson-sessions/{first['id']}/attendance", headers=headers, json={
+        "items": [{"student_id": student["id"], "status": "excused"}],
+    })
     assert excused.status_code == 200, excused.text
+    sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
+    assert sub["used_lessons"] == 0
+    assert sub["remaining_lessons"] == 2
+    assert sub["starts_on"] == start.isoformat()
+    assert sub["group_id"] == group_id
+    assert sub["status"] in {"active", "expired"}
+    with SessionLocal() as db:
+        second_session = db.get(LessonSession, UUID(second["id"]))
+        subscription_row = db.get(StudentSubscription, UUID(sub["id"]))
+        used_units = hardening._subscription_used_units(db, UUID(org["id"]), UUID(sub["id"]))
+        eligible = hardening._eligible_subscription(
+            db, UUID(org["id"]), UUID(student["id"]), second_date, UUID(group_id)
+        )
+        assert second_session is not None
+        assert second_session.group_id == UUID(group_id)
+        assert subscription_row is not None
+        assert subscription_row.organization_id == UUID(org["id"])
+        assert subscription_row.student_id == UUID(student["id"])
+        assert subscription_row.starts_on <= second_date
+        candidates = list(db.scalars(select(StudentSubscription).where(
+            StudentSubscription.organization_id == UUID(org["id"]),
+            StudentSubscription.student_id == UUID(student["id"]),
+            StudentSubscription.starts_on <= second_date,
+        )))
+        assert candidates, (
+            f"no tenant-scoped candidates: org={org['id']}, student={student['id']}, "
+            f"row_org={subscription_row.organization_id}, row_student={subscription_row.student_id}"
+        )
+        assert subscription_row.status in {
+            hardening.SubscriptionStatus.ACTIVE, hardening.SubscriptionStatus.EXPIRED
+        }
+        assert used_units == 0, f"unexpected usage count: {used_units}"
+        assert eligible is not None, (
+            f"subscription not eligible: status={subscription_row.status}, "
+            f"starts_on={subscription_row.starts_on}, group_id={subscription_row.group_id}, "
+            f"lessons_included={subscription_row.lessons_included}, used={used_units}, "
+            f"lesson_date={second_date}"
+        )
 
-    makeup = client.put(
-        f"/lesson-sessions/{second['id']}/attendance",
-        headers=headers,
-        json={"items": [{"student_id": student["id"], "status": "present"}]},
-    )
-    assert makeup.status_code == 200, makeup.text
-
-    subscription = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
-    assert subscription["used_lessons"] == 0
-    assert subscription["remaining_lessons"] == 2
+    # The calendar period ended yesterday, but the unused lesson is still
+    # available and a normal attendance consumes it from the expired pack.
+    present = client.put(f"/lesson-sessions/{second['id']}/attendance", headers=headers, json={
+        "items": [{"student_id": student["id"], "status": "present"}],
+    })
+    assert present.status_code == 200, present.text
+    sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
+    assert sub["ends_on"] == start.isoformat()
+    assert sub["used_lessons"] == 1
+    assert sub["remaining_lessons"] == 1
 
 
 def test_subscription_and_payment_flow(client):
@@ -3979,7 +4030,7 @@ def test_new_charge_reuses_existing_unpaid_subscription_for_same_tariff(client):
     student = client.post("/students", headers=headers, json={"first_name": "Матвій"}).json()
     plan = client.post("/subscription-plans", headers=headers, json={
         "name": "8 занять", "price_minor": 180000, "period_days": 60, "lessons_included": 8,
-        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "makeup",
+        "usage_mode": "attendance", "absent_rule": "choice", "excused_rule": "dont_consume",
         "late_rule": "consume", "end_rule": "whichever_first", "renewal_trigger": "last_lesson", "allow_debt": True,
     }).json()
 

@@ -23,7 +23,6 @@ from app.models.core import (
     LessonSession,
     LessonStatus,
     Location,
-    MakeupCredit,
     Organization,
     OrganizationMembership,
     Payment,
@@ -66,17 +65,16 @@ def _eligible_subscription_for_session(db: Session, org_id: UUID, student_id: UU
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
-        StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
     ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)))
     for subscription in rows:
+        if subscription.status not in {SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED}:
+            continue
         if subscription.group_id is not None and subscription.group_id != session.group_id:
             continue
         if lesson_date < subscription.starts_on:
             continue
         plan = scoped_get(db, SubscriptionPlan, org_id, subscription.plan_id)
         summary = subscription_usage_summary(db, org_id, subscription)
-        if subscription.ends_on is not None and plan.end_rule in {"date", "whichever_first"} and lesson_date > subscription.ends_on:
-            continue
         included = subscription.lessons_included
         if included is None and subscription.period_days is None:
             included = plan.lessons_included
@@ -92,7 +90,7 @@ def _attendance_should_consume(plan: SubscriptionPlan, status: AttendanceStatus,
     if status == AttendanceStatus.LATE:
         return plan.late_rule == "consume"
     if status == AttendanceStatus.EXCUSED:
-        return plan.excused_rule == "consume"
+        return False
     if status == AttendanceStatus.ABSENT:
         if plan.absent_rule == "consume":
             return True
@@ -100,43 +98,6 @@ def _attendance_should_consume(plan: SubscriptionPlan, status: AttendanceStatus,
             return False
         return bool(explicit)
     return False
-
-
-def _sync_makeup_credit(db: Session, org_id: UUID, session: LessonSession, student_id: UUID, plan: SubscriptionPlan | None, status: AttendanceStatus) -> None:
-    existing = db.scalar(select(MakeupCredit).where(
-        MakeupCredit.organization_id == org_id,
-        MakeupCredit.original_session_id == session.id,
-        MakeupCredit.student_id == student_id,
-    ))
-    if status == AttendanceStatus.EXCUSED and plan is not None and plan.excused_rule == "makeup":
-        expires_on = None
-        if plan.makeup_expiry_days:
-            organization = require_organization(db, org_id)
-            expires_on = _comparable_dt(session.starts_at, organization.timezone).date() + timedelta(days=plan.makeup_expiry_days)
-        if existing is None:
-            db.add(MakeupCredit(organization_id=org_id, student_id=student_id, original_session_id=session.id, status="pending", expires_on=expires_on))
-        elif existing.status == "cancelled":
-            existing.status = "pending"
-            existing.expires_on = expires_on
-    elif existing is not None and existing.status == "pending":
-        existing.status = "cancelled"
-
-
-def _complete_oldest_makeup(db: Session, org_id: UUID, student_id: UUID, target_session_id: UUID) -> bool:
-    today = date.today()
-    credits = list(db.scalars(select(MakeupCredit).where(
-        MakeupCredit.organization_id == org_id,
-        MakeupCredit.student_id == student_id,
-        MakeupCredit.status == "pending",
-        MakeupCredit.original_session_id != target_session_id,
-    ).order_by(MakeupCredit.created_at)))
-    credit = next((item for item in credits if item.expires_on is None or item.expires_on >= today), None)
-    if credit is None:
-        return False
-    credit.status = "completed"
-    credit.target_session_id = target_session_id
-    credit.completed_at = datetime.now(timezone.utc)
-    return True
 
 
 def _renew_after_last_lesson(db: Session, org_id: UUID, subscription: StudentSubscription, plan: SubscriptionPlan, session: LessonSession, actor_user_id: UUID | None) -> None:
@@ -156,13 +117,25 @@ def _renew_after_last_lesson(db: Session, org_id: UUID, subscription: StudentSub
     ))
     if existing is not None:
         return
+    # A manually purchased later subscription already covers the student's
+    # next lessons. Do not create a second automatic renewal when an older
+    # expired pack is finally consumed through its carried-over balance.
+    existing_successor = db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id == subscription.group_id,
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1))
+    if existing_successor is not None:
+        return
     organization = require_organization(db, org_id)
     after_date = _comparable_dt(session.starts_at, organization.timezone).date() + timedelta(days=1)
     next_start = _first_planned_lesson_date(db, org_id, subscription.group_id, after_date)
-    available_credit = max(0, subscription.credit_minor)
-    applied_credit = min(available_credit, plan.price_minor)
-    carry_credit = max(0, available_credit - applied_credit)
-    amount_due = max(0, plan.price_minor - applied_credit)
+    # Overpayments remain attached to the original payment and never fund a new pack.
+    applied_credit = 0
+    carry_credit = 0
+    amount_due = plan.price_minor
     next_subscription = StudentSubscription(
         organization_id=org_id, student_id=subscription.student_id, plan_id=plan.id, group_id=subscription.group_id,
         status=SubscriptionStatus.ACTIVE, starts_on=next_start, ends_on=_subscription_end_date(next_start, plan.period_days),
@@ -180,7 +153,6 @@ def _renew_after_last_lesson(db: Session, org_id: UUID, subscription: StudentSub
         paid_at=datetime.now(timezone.utc) if amount_due == 0 else None,
     )
     db.add(payment)
-    subscription.credit_minor = 0
     subscription.status = SubscriptionStatus.EXPIRED
     record_audit(db, org_id, "student", subscription.student_id, "subscription.renewed_after_last_lesson", {
         "previous_subscription_id": str(subscription.id), "subscription_id": str(next_subscription.id),
@@ -198,14 +170,6 @@ def _sync_attendance_usage(db: Session, org_id: UUID, session: LessonSession, at
     ))
     eligible = _eligible_subscription_for_session(db, org_id, attendance.student_id, session)
     plan = eligible[1] if eligible else None
-    _sync_makeup_credit(db, org_id, session, attendance.student_id, plan, attendance.status)
-
-    # A makeup lesson is still a normal attended lesson: completing a makeup
-    # credit closes the excused absence, but the actual attendance consumes
-    # one lesson from the active subscription just like any other PRESENT.
-    if attendance.status in {AttendanceStatus.PRESENT, AttendanceStatus.LATE}:
-        _complete_oldest_makeup(db, org_id, attendance.student_id, session.id)
-
     should_consume = bool(plan and _attendance_should_consume(plan, attendance.status, explicit_consume))
     if should_consume and eligible is not None:
         subscription, plan = eligible
