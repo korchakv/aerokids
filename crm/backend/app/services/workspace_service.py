@@ -786,6 +786,33 @@ def paginate_student_overview(
                         "status": "expired",
                     }
 
+            total_paid_lessons = 0
+            total_used_lessons = 0
+            total_remaining_lessons = 0
+            for subscription in student_subscriptions:
+                included_for_period = subscription.lessons_included
+                if included_for_period is None or included_for_period <= 0:
+                    continue
+                used_for_period = usage_by_subscription.get(subscription.id, 0)
+                charges_for_period = payments_by_subscription.get(subscription.id, [])
+                adjusted_for_period = sum(financials_by_payment[payment.id]["adjusted"] for payment in charges_for_period)
+                net_paid_for_period = sum(financials_by_payment[payment.id]["net_paid"] for payment in charges_for_period)
+                unit_price_for_period = subscription.lesson_unit_price_minor
+                if unit_price_for_period is None:
+                    unit_price_for_period = int(round(max(0, subscription.price_minor - subscription.discount_minor) / included_for_period))
+                applied_credit_for_period = (
+                    max(0, subscription.price_minor - subscription.discount_minor - adjusted_for_period)
+                    if subscription.renewal_of_id is not None
+                    else 0
+                )
+                paid_for_period = min(
+                    included_for_period,
+                    (net_paid_for_period + applied_credit_for_period) // unit_price_for_period,
+                ) if unit_price_for_period and unit_price_for_period > 0 else 0
+                total_paid_lessons += paid_for_period
+                total_used_lessons += used_for_period
+                total_remaining_lessons += max(0, paid_for_period - used_for_period)
+
             student_payments = payments_by_student.get(student_id, [])
             pending_dates = [
                 payment.due_date for payment in student_payments
@@ -800,6 +827,9 @@ def paginate_student_overview(
                     "subscription_ends_on": None,
                     "subscription_status": None,
                     "previous_period": None,
+                    "total_paid_lessons": 0,
+                    "total_used_lessons": 0,
+                    "total_remaining_lessons": 0,
                     "next_due_date": min(pending_dates, default=None),
                 }
                 continue
@@ -832,6 +862,9 @@ def paginate_student_overview(
                 "subscription_ends_on": selected.ends_on,
                 "subscription_status": selected.status.value,
                 "previous_period": previous_period,
+                "total_paid_lessons": total_paid_lessons,
+                "total_used_lessons": total_used_lessons,
+                "total_remaining_lessons": total_remaining_lessons,
                 "next_due_date": min(pending_dates, default=None),
             }
     return {"items": items, "total": total, "limit": limit, "offset": offset}
