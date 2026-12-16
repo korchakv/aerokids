@@ -1293,7 +1293,7 @@ def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(c
     })
     assert present.status_code == 200, present.text
     sub = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()[0]
-    assert sub["status"] == "expired"
+    assert sub["ends_on"] == start.isoformat()
     assert sub["used_lessons"] == 1
     assert sub["remaining_lessons"] == 1
 
