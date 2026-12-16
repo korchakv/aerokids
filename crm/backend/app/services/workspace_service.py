@@ -809,14 +809,9 @@ def paginate_student_overview(
                 unit_price_for_period = subscription.lesson_unit_price_minor
                 if unit_price_for_period is None:
                     unit_price_for_period = int(round(max(0, subscription.price_minor - subscription.discount_minor) / included_for_period))
-                applied_credit_for_period = (
-                    max(0, subscription.price_minor - subscription.discount_minor - adjusted_for_period)
-                    if subscription.renewal_of_id is not None
-                    else 0
-                )
                 paid_for_period = min(
                     included_for_period,
-                    (net_paid_for_period + applied_credit_for_period) // unit_price_for_period,
+                    net_paid_for_period // unit_price_for_period,
                 ) if unit_price_for_period and unit_price_for_period > 0 else 0
                 total_paid_lessons += paid_for_period
                 total_used_lessons += used_for_period
@@ -856,12 +851,7 @@ def paginate_student_overview(
                     finance = financials_by_payment[charge.id]
                     adjusted_amount = finance["adjusted"]
                     net_paid = finance["net_paid"]
-                    applied_credit = (
-                        max(0, selected.price_minor - selected.discount_minor - adjusted_amount)
-                        if selected.renewal_of_id is not None
-                        else 0
-                    )
-                    paid_lessons = min(included, (net_paid + applied_credit) // unit_price)
+                    paid_lessons = min(included, net_paid // unit_price)
 
             item["billing"] = {
                 "paid_lessons": paid_lessons,
