@@ -47,6 +47,9 @@ def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
         "subscription_ends_on": (date.today() + timedelta(days=29)).isoformat(),
         "subscription_status": "active",
         "previous_period": None,
+        "total_paid_lessons": 0,
+        "total_used_lessons": 0,
+        "total_remaining_lessons": 0,
         "next_due_date": due_date,
     }
 
@@ -55,6 +58,8 @@ def test_student_registry_includes_paid_lesson_and_next_payment_summary(client):
     page_after_payment = client.get("/workspace/students/page", headers=headers)
     row_after_payment = next(item for item in page_after_payment.json()["items"] if item["student_id"] == student_id)
     assert row_after_payment["billing"]["paid_lessons"] == 8
+    assert row_after_payment["billing"]["total_paid_lessons"] == 8
+    assert row_after_payment["billing"]["total_remaining_lessons"] == 8
     assert row_after_payment["billing"]["next_due_date"] is None
 
 
