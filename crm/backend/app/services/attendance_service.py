@@ -89,7 +89,7 @@ def _attendance_should_consume(plan: SubscriptionPlan, status: AttendanceStatus,
     if status == AttendanceStatus.LATE:
         return plan.late_rule == "consume"
     if status == AttendanceStatus.EXCUSED:
-        return plan.excused_rule == "consume"
+        return False
     if status == AttendanceStatus.ABSENT:
         if plan.absent_rule == "consume":
             return True
