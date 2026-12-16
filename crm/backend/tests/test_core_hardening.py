@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.models.core import CrmStatus, Enrollment, EnrollmentStatus, MakeupCredit, Payment, Student, StudentStatus, StudentSubscription, SubscriptionStatus, SubscriptionUsage
 from app.services.billing_hardening import run_renewals
+from app.services.billing_service import run_billing_renewals
 
 
 def create_org(client, name="Hardening School", slug="hardening-school"):
@@ -486,6 +487,49 @@ def test_scheduled_renewal_does_not_transfer_subscription_overpayment(client):
         db.commit()
 
         result = run_renewals(db, UUID(org["id"]), through_date=date.today(), actor_user_id=None)
+        assert result["created_subscriptions"] == 1
+
+        parent = db.scalar(select(StudentSubscription).where(StudentSubscription.id == parent_id))
+        child = db.scalar(select(StudentSubscription).where(StudentSubscription.renewal_of_id == parent_id))
+        assert parent is not None and parent.credit_minor == 35000
+        assert child is not None and child.credit_minor == 0
+        payment = db.scalar(select(Payment).where(Payment.subscription_id == child.id))
+        assert payment is not None
+        assert payment.amount_minor == 200000
+
+
+def test_billing_job_renewal_does_not_transfer_subscription_overpayment(client):
+    org = create_org(client, "No Credit Job School", "no-credit-job")
+    group = create_group(client, org, "No Credit Job Group")
+    student = create_student(client, org, "No Credit Job Student")
+    assert client.post("/enrollments", headers=headers(org), json={
+        "student_id": student["id"], "group_id": group["id"],
+    }).status_code == 201
+    plan = client.post("/subscription-plans", headers=headers(org), json={
+        "name": "Monthly job pack",
+        "price_minor": 200000,
+        "period_days": 30,
+        "lessons_included": 8,
+        "renewal_trigger": "date",
+    }).json()
+    start_date = date.today() - timedelta(days=30)
+    charge = client.post("/billing/charges", headers=headers(org), json={
+        "student_id": student["id"],
+        "plan_id": plan["id"],
+        "group_id": group["id"],
+        "starts_on": start_date.isoformat(),
+        "auto_renew": True,
+    })
+    assert charge.status_code == 201, charge.text
+    parent_id = UUID(charge.json()["subscription"]["id"])
+
+    with SessionLocal() as db:
+        parent = db.scalar(select(StudentSubscription).where(StudentSubscription.id == parent_id))
+        assert parent is not None
+        parent.credit_minor = 35000
+        db.commit()
+
+        result = run_billing_renewals(db, UUID(org["id"]), through_date=date.today(), actor_user_id=None)
         assert result["created_subscriptions"] == 1
 
         parent = db.scalar(select(StudentSubscription).where(StudentSubscription.id == parent_id))
