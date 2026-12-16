@@ -43,7 +43,7 @@ def create_plan(client, org, lessons=8, absent_rule="choice"):
         "lessons_included": lessons,
         "usage_mode": "attendance",
         "absent_rule": absent_rule,
-        "excused_rule": "makeup",
+        "excused_rule": "dont_consume",
         "late_rule": "consume",
         "end_rule": "whichever_first",
         "renewal_trigger": "last_lesson",
