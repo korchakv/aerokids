@@ -22,7 +22,6 @@ from app.models.core import (
     LessonSession,
     LessonStatus,
     Location,
-    MakeupCredit,
     Organization,
     OrganizationMembership,
     Payment,
@@ -52,7 +51,6 @@ from app.models.hardening import (
     LessonDerivedBilling,
     LessonFinalization,
     LessonResourceAssignment,
-    MakeupCompletionLink,
     Room,
     StaffCapability,
     TrialResourceAssignment,
@@ -1367,21 +1365,6 @@ def _reopen_group_lesson_no_commit(db: Session, org_id: UUID, session: LessonSes
         child.status = SubscriptionStatus.CANCELLED
         parent.credit_minor = link.parent_credit_before_minor
         parent.status = SubscriptionStatus.ACTIVE
-        db.delete(link)
-
-    makeup_links = list(db.scalars(select(MakeupCompletionLink).where(
-        MakeupCompletionLink.organization_id == org_id,
-        MakeupCompletionLink.target_session_id == session.id,
-    )))
-    for link in makeup_links:
-        credit = db.scalar(select(MakeupCredit).where(
-            MakeupCredit.organization_id == org_id,
-            MakeupCredit.id == link.makeup_credit_id,
-        ))
-        if credit is not None:
-            credit.status = "pending"
-            credit.target_session_id = None
-            credit.completed_at = None
         db.delete(link)
 
     db.execute(delete(SubscriptionUsage).where(
