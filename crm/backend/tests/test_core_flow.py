@@ -1332,6 +1332,9 @@ def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(c
             f"no tenant-scoped candidates: org={org['id']}, student={student['id']}, "
             f"row_org={subscription_row.organization_id}, row_student={subscription_row.student_id}"
         )
+        assert subscription_row.status in {
+            hardening.SubscriptionStatus.ACTIVE, hardening.SubscriptionStatus.EXPIRED
+        }
         assert used_units == 0, f"unexpected usage count: {used_units}"
         assert eligible is not None, (
             f"subscription not eligible: status={subscription_row.status}, "
