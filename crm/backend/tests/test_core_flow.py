@@ -1211,7 +1211,7 @@ def test_change_tariff_now_keeps_overpayment_on_original_payment(client):
         child_payment_debug = []
         for payment_row in child_payment_rows:
             txns = list(db.scalars(select(PaymentTransaction).where(PaymentTransaction.payment_id == payment_row.id)))
-            child_payment_debug.append({"id": str(payment_row.id), "amount_minor": payment_row.amount_minor, "credit_minor": payment_row.credit_minor, "transactions": [(item.kind, item.amount_minor) for item in txns]})
+            child_payment_debug.append({"id": str(payment_row.id), "amount_minor": payment_row.amount_minor, "transactions": [(str(item.kind), item.amount_minor) for item in txns]})
     assert next_payment["amount_minor"] == 200000, (
         f"api_payment={next_payment}, child_price={child_row.price_minor if child_row else None}, "
         f"plan_price={child_plan.price_minor if child_plan else None}, db_payments={child_payment_debug}"
