@@ -196,6 +196,14 @@ export function PaymentsView({
               const subscription = subscriptions.find((item) => item.id === payment.subscriptionId);
               return Boolean(subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0);
             });
+            // Always keep the latest real payment visible, even if its pack is
+            // upcoming or its lesson balance has not yet been projected.
+            const latestNonCancelledPayment = [...group.items]
+              .filter((payment) => payment.status !== "cancelled")
+              .sort((a, b) => (b.paidAt ?? b.dueDate).localeCompare(a.paidAt ?? a.dueDate))[0];
+            if (latestNonCancelledPayment && !primaryUnspentPayments.some((payment) => payment.id === latestNonCancelledPayment.id)) {
+              primaryUnspentPayments.push(latestNonCancelledPayment);
+            }
             const totalRemainingLessons = subscriptions
               .filter((item) => item.student_id === group.studentId && item.status !== "cancelled")
               .reduce((total, item) => total + (item.remaining_lessons ?? 0), 0);
