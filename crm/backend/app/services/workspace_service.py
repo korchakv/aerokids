@@ -16,6 +16,8 @@ from app.models.core import (
     Group,
     GroupStaff,
     Location,
+    LessonSession,
+    LessonStatus,
     Organization,
     Payment,
     PaymentTransaction,
@@ -817,11 +819,27 @@ def paginate_student_overview(
                 total_used_lessons += used_for_period
                 total_remaining_lessons += max(0, paid_for_period - used_for_period)
 
-            student_payments = payments_by_student.get(student_id, [])
-            pending_dates = [
-                payment.due_date for payment in student_payments
-                if financials_by_payment[payment.id]["balance"] > 0 and payment.due_date is not None
-            ]
+            # Ask for the next payment only when exactly one paid lesson remains.
+            # The due date is the next scheduled lesson, not the subscription's
+            # calendar end date or an arbitrary invoice deadline.
+            next_due_date = None
+            if total_remaining_lessons == 1:
+                next_session = db.scalar(
+                    select(LessonSession.starts_at)
+                    .join(Enrollment, Enrollment.group_id == LessonSession.group_id)
+                    .where(
+                        Enrollment.organization_id == org_id,
+                        Enrollment.student_id == student_id,
+                        Enrollment.status == EnrollmentStatus.ACTIVE,
+                        LessonSession.organization_id == org_id,
+                        LessonSession.status == LessonStatus.SCHEDULED,
+                        LessonSession.starts_at > datetime.now(timezone.utc),
+                    )
+                    .order_by(LessonSession.starts_at.asc())
+                    .limit(1)
+                )
+                if next_session is not None:
+                    next_due_date = next_session.astimezone(ZoneInfo(rows[0].organization_timezone or "Europe/Kyiv")).date()
             if selected is None:
                 item["billing"] = {
                     "paid_lessons": None,
@@ -834,7 +852,7 @@ def paginate_student_overview(
                     "total_paid_lessons": None,
                     "total_used_lessons": None,
                     "total_remaining_lessons": None,
-                    "next_due_date": min(pending_dates, default=None),
+                    "next_due_date": next_due_date,
                 }
                 continue
 
