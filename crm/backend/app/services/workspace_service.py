@@ -882,7 +882,7 @@ def paginate_student_overview(
                 "total_paid_lessons": total_paid_lessons,
                 "total_used_lessons": total_used_lessons,
                 "total_remaining_lessons": total_remaining_lessons,
-                "next_due_date": min(pending_dates, default=None),
+                "next_due_date": next_due_date,
             }
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
