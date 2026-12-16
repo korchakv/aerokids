@@ -1100,7 +1100,7 @@ def test_subscription_starts_from_first_planned_lesson(client):
     assert charge.json()["subscription"]["ends_on"] == (first_date + timedelta(days=29)).isoformat()
 
 
-def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
+def test_change_tariff_now_keeps_overpayment_on_original_payment(client):
     org = create_org(client, "Immediate Tariff Credit", "immediate-tariff-credit")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Матвій"}).json()
@@ -1169,8 +1169,8 @@ def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
     assert body["payment"]["paid_minor"] == 240000
     assert body["payment"]["credit_minor"] == 35000
 
-    # Seven remaining lessons are charged at the new unit price. On the last
-    # one, auto-renewal applies the 350 UAH credit to the next 2000 UAH period.
+    # The overpayment stays attached to the previous payment. The next pack
+    # is charged at its full tariff price and receives no money credit.
     for offset in range(2, 9):
         lesson_date = date.today() + timedelta(days=offset)
         lesson = client.post(
@@ -1190,11 +1190,14 @@ def test_change_tariff_now_keeps_used_lesson_price_and_creates_credit(client):
     next_subscription = subscriptions[0]
     assert next_subscription["renewal_of_id"] == subscription_id
     assert next_subscription["price_minor"] == 200000
+    assert next_subscription["credit_minor"] == 0
+    previous_subscription = next(item for item in subscriptions if item["id"] == subscription_id)
+    assert previous_subscription["credit_minor"] == 35000
 
     payments = client.get(f"/payments?student_id={student['id']}", headers=headers).json()
     next_payment = next(item for item in payments if item["subscription_id"] == next_subscription["id"])
-    assert next_payment["amount_minor"] == 165000
-    assert next_payment["balance_minor"] == 165000
+    assert next_payment["amount_minor"] == 200000
+    assert next_payment["balance_minor"] == 200000
 
 
 def test_change_tariff_now_can_create_debt(client):
