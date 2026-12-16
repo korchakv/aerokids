@@ -1,6 +1,8 @@
 from datetime import date, timedelta
 from uuid import UUID
 
+from sqlalchemy import select
+
 from app.db.session import SessionLocal
 from app.models.core import LessonSession, Payment, PaymentTransaction, StudentSubscription, SubscriptionPlan
 from app.services import hardening
@@ -1318,6 +1320,18 @@ def test_expired_subscription_keeps_unused_lessons_and_excused_absence_is_free(c
         assert second_session is not None
         assert second_session.group_id == UUID(group_id)
         assert subscription_row is not None
+        assert subscription_row.organization_id == UUID(org["id"])
+        assert subscription_row.student_id == UUID(student["id"])
+        assert subscription_row.starts_on <= second_date
+        candidates = list(db.scalars(select(StudentSubscription).where(
+            StudentSubscription.organization_id == UUID(org["id"]),
+            StudentSubscription.student_id == UUID(student["id"]),
+            StudentSubscription.starts_on <= second_date,
+        )))
+        assert candidates, (
+            f"no tenant-scoped candidates: org={org['id']}, student={student['id']}, "
+            f"row_org={subscription_row.organization_id}, row_student={subscription_row.student_id}"
+        )
         assert used_units == 0, f"unexpected usage count: {used_units}"
         assert eligible is not None, (
             f"subscription not eligible: status={subscription_row.status}, "
