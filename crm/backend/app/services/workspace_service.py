@@ -801,6 +801,8 @@ def paginate_student_overview(
             total_used_lessons = 0
             total_remaining_lessons = 0
             for subscription in student_subscriptions:
+                if subscription.status == SubscriptionStatus.CANCELLED:
+                    continue
                 included_for_period = subscription.lessons_included
                 if included_for_period is None or included_for_period <= 0:
                     continue
