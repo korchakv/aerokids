@@ -248,6 +248,7 @@ function App() {
   const [paymentRegistrySort, setPaymentRegistrySort] = useState<"newest" | "due" | "student">("newest");
   const [paymentRegistryLoading, setPaymentRegistryLoading] = useState(false);
   const [paymentRegistryError, setPaymentRegistryError] = useState("");
+  const [paymentRegistryBilling, setPaymentRegistryBilling] = useState<Record<string, WorkspaceStudent["billing"]>>({});
   const [paymentRegistryRefreshTick, setPaymentRegistryRefreshTick] = useState(0);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentStudentId, setPaymentStudentId] = useState<EntityId>("8");
@@ -680,6 +681,33 @@ function App() {
       window.clearTimeout(timer);
     };
   }, [active, session?.accessToken, session?.organizationId, paymentRegistryQuery, paymentRegistryStatus, paymentRegistryOverdue, paymentRegistrySort, paymentRegistryOffset, paymentRegistryRefreshTick]);
+
+  useEffect(() => {
+    if (!apiEnabled || !session || active !== "Оплати") return;
+    let cancelled = false;
+    const loadBilling = async () => {
+      try {
+        const allStudents: WorkspaceStudent[] = [];
+        let offset = 0;
+        let total = 0;
+        do {
+          const page = await loadWorkspaceStudentsPage(session, { sort: "name", limit: 100, offset });
+          if (cancelled) return;
+          allStudents.push(...page.items);
+          total = page.total;
+          offset += page.items.length;
+          if (page.items.length === 0) break;
+        } while (offset < total);
+        if (!cancelled) {
+          setPaymentRegistryBilling(Object.fromEntries(allStudents.map((item) => [item.student_id, item.billing ?? null])));
+        }
+      } catch {
+        if (!cancelled) setPaymentRegistryBilling({});
+      }
+    };
+    void loadBilling();
+    return () => { cancelled = true; };
+  }, [active, session?.accessToken, session?.organizationId, paymentRegistryRefreshTick]);
 
     const selected = leads.find((lead) => lead.id === selectedId) ?? null;
   const selectedMissingDetails = selected ? leadMissingDetails(selected) : [];
@@ -3596,6 +3624,7 @@ function App() {
           }}
           plans={plans}
           subscriptions={subscriptions}
+          studentBilling={paymentRegistryBilling}
           leads={leads}
           paymentTotals={paymentTotals}
           paymentCounts={paymentCounts}
