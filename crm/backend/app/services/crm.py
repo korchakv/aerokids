@@ -331,12 +331,6 @@ def _eligible_subscription_for_session(*args, **kwargs):
 def _attendance_should_consume(*args, **kwargs):
     return _attendance_service_call("_attendance_should_consume", *args, **kwargs)
 
-def _sync_makeup_credit(*args, **kwargs):
-    return _attendance_service_call("_sync_makeup_credit", *args, **kwargs)
-
-def _complete_oldest_makeup(*args, **kwargs):
-    return _attendance_service_call("_complete_oldest_makeup", *args, **kwargs)
-
 def _renew_after_last_lesson(*args, **kwargs):
     return _attendance_service_call("_renew_after_last_lesson", *args, **kwargs)
 
