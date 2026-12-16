@@ -26,24 +26,30 @@ def upgrade():
     # EXCUSED is never billable, including historical rows created under an
     # older tariff configuration.
     op.execute(sa.text("""
-        DELETE FROM subscription_usage su
-        USING attendance a
-        WHERE su.session_id = a.session_id
-          AND su.student_id = a.student_id
-          AND a.status = 'EXCUSED'
+        DELETE FROM subscription_usage
+        WHERE EXISTS (
+            SELECT 1 FROM attendance a
+            WHERE a.session_id = subscription_usage.session_id
+              AND a.student_id = subscription_usage.student_id
+              AND a.status = 'EXCUSED'
+        )
     """))
     op.execute(sa.text("""
-        DELETE FROM individual_subscription_usage isu
-        USING individual_attendance ia
-        WHERE isu.session_id = ia.session_id
-          AND ia.status = 'excused'
+        DELETE FROM individual_subscription_usage
+        WHERE EXISTS (
+            SELECT 1 FROM individual_attendance ia
+            WHERE ia.session_id = individual_subscription_usage.session_id
+              AND ia.status = 'excused'
+        )
     """))
 
     # Backfill attended lessons that the former date cutoff left uncharged.
     # Allocate the missing visits to the oldest expired pack first, without
     # exceeding its remaining lesson count. Runtime attendance follows the
     # same oldest-first carry-forward rule after this migration.
-    op.execute(sa.text("""
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        op.execute(sa.text("""
         WITH usage_counts AS (
             SELECT subscription_id, COALESCE(SUM(units), 0)::int AS used
             FROM subscription_usage
@@ -122,7 +128,7 @@ def upgrade():
         FROM ranked_sessions
         WHERE included IS NULL OR session_rank <= GREATEST(0, included - used)
         ON CONFLICT (session_id, student_id) DO NOTHING
-    """))
+        """))
 
 
 def downgrade():
