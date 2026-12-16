@@ -109,6 +109,15 @@ def _create_group_renewal(
     ))
     if existing is not None:
         return
+    existing_successor = db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id == subscription.group_id,
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1))
+    if existing_successor is not None:
+        return
     student = crm.scoped_get(db, Student, org_id, subscription.student_id)
     if student.student_status != StudentStatus.ACTIVE:
         return
@@ -381,6 +390,14 @@ def _renew_individual(
         StudentSubscription.renewal_of_id == subscription.id,
         StudentSubscription.status != SubscriptionStatus.CANCELLED,
     )) is not None:
+        return
+    if db.scalar(select(StudentSubscription.id).where(
+        StudentSubscription.organization_id == org_id,
+        StudentSubscription.student_id == subscription.student_id,
+        StudentSubscription.group_id.is_(None),
+        StudentSubscription.starts_on > subscription.starts_on,
+        StudentSubscription.status != SubscriptionStatus.CANCELLED,
+    ).limit(1)) is not None:
         return
     student = crm.scoped_get(db, Student, org_id, subscription.student_id)
     if student.student_status != StudentStatus.ACTIVE:
