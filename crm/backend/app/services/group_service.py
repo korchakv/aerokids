@@ -297,6 +297,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
         group = _scoped_get(db, Group, org_id, group_id)
     else:
         group = workspace_service.ensure_group_access(db, org_id, user_id, role, group_id)
+    organization = _require_organization(db, org_id)
 
     schedules = list(db.scalars(
         select(GroupSchedule)
@@ -485,7 +486,6 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 for subscription_id, units in usage_rows
             }
 
-    today = date.today()
     members = []
     for enrollment in enrollments:
         student = students.get(enrollment.student_id)
@@ -513,19 +513,6 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             subscriptions = subscriptions_by_student.get(student.id, [])
             latest_subscription = subscriptions[0] if subscriptions else None
             plan = plans_by_id.get(latest_subscription.plan_id) if latest_subscription else None
-            lessons_used = None
-            lessons_remaining = None
-            if latest_subscription and plan:
-                lessons_used = usage_by_subscription.get(latest_subscription.id, 0)
-                included_for_usage = latest_subscription.lessons_included
-                if included_for_usage is None and latest_subscription.period_days is None:
-                    included_for_usage = plan.lessons_included
-                lessons_remaining = (
-                    max(0, included_for_usage - lessons_used)
-                    if included_for_usage is not None
-                    else None
-                )
-
             pending = [
                 item for item in payment_rows
                 if item.status != PaymentStatus.CANCELLED and item.balance_minor > 0
@@ -574,7 +561,6 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                     .limit(1)
                 )
                 if next_session is not None:
-                    organization = _require_organization(db, org_id)
                     next_due_date = next_session.astimezone(ZoneInfo(organization.timezone or "Europe/Kyiv")).date()
 
             last_paid = next(
