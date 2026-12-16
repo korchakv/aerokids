@@ -152,3 +152,127 @@ def test_student_registry_shows_upcoming_period_and_previous_usage(client):
         "lessons_included": 8,
         "status": "expired",
     }
+
+
+def test_student_registry_sums_unused_lessons_from_expired_and_new_paid_packs(client):
+    organization = client.post("/organizations", json={
+        "name": "Carry Balance School",
+        "slug": "carry-balance-school",
+    })
+    assert organization.status_code == 201, organization.text
+    headers = {"X-Organization-Id": organization.json()["id"]}
+    student = client.post("/students", headers=headers, json={"first_name": "Олександр"})
+    assert student.status_code == 201, student.text
+    student_id = student.json()["id"]
+    activated = client.patch(
+        f"/students/{student_id}/status",
+        headers=headers,
+        json={"student_status": "active"},
+    )
+    assert activated.status_code == 200, activated.text
+    group = client.post("/groups", headers=headers, json={"name": "Carry Group", "capacity": 8})
+    assert group.status_code == 201, group.text
+    group_id = group.json()["id"]
+
+    today = datetime.now(ZoneInfo("Europe/Kyiv")).date()
+    old_start = today - timedelta(days=40)
+    enrollment = client.post("/enrollments", headers=headers, json={
+        "student_id": student_id,
+        "group_id": group_id,
+        "started_at": old_start.isoformat(),
+    })
+    assert enrollment.status_code == 201, enrollment.text
+
+    plan = client.post("/subscription-plans", headers=headers, json={
+        "name": "8 занять / 30 днів",
+        "price_minor": 200000,
+        "period_days": 30,
+        "lessons_included": 8,
+    })
+    assert plan.status_code == 201, plan.text
+
+    old_charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student_id,
+        "plan_id": plan.json()["id"],
+        "group_id": group_id,
+        "starts_on": old_start.isoformat(),
+    })
+    assert old_charge.status_code == 201, old_charge.text
+    old_subscription_id = old_charge.json()["subscription"]["id"]
+    old_paid = client.patch(
+        f"/payments/{old_charge.json()['payment']['id']}/paid",
+        headers=headers,
+        json={"method": "cash"},
+    )
+    assert old_paid.status_code == 200, old_paid.text
+
+    # Five lessons were attended in the old 30-day period, leaving three.
+    for day_offset in range(1, 6):
+        session_date = old_start + timedelta(days=day_offset)
+        lesson = client.post("/lesson-sessions", headers=headers, json={
+            "group_id": group_id,
+            "starts_at": datetime.combine(
+                session_date, time(17), tzinfo=ZoneInfo("Europe/Kyiv")
+            ).isoformat(),
+        })
+        assert lesson.status_code == 201, lesson.text
+        marked = client.put(
+            f"/lesson-sessions/{lesson.json()['id']}/attendance",
+            headers=headers,
+            json={"items": [{"student_id": student_id, "status": "present"}]},
+        )
+        assert marked.status_code == 200, marked.text
+
+    new_charge = client.post("/billing/charges", headers=headers, json={
+        "student_id": student_id,
+        "plan_id": plan.json()["id"],
+        "group_id": group_id,
+        "starts_on": today.isoformat(),
+    })
+    assert new_charge.status_code == 201, new_charge.text
+    new_subscription_id = new_charge.json()["subscription"]["id"]
+    new_paid = client.patch(
+        f"/payments/{new_charge.json()['payment']['id']}/paid",
+        headers=headers,
+        json={"method": "cash"},
+    )
+    assert new_paid.status_code == 200, new_paid.text
+
+    page = client.get("/workspace/students/page", headers=headers)
+    assert page.status_code == 200, page.text
+    row = next(item for item in page.json()["items"] if item["student_id"] == student_id)
+    assert row["billing"]["total_paid_lessons"] == 16
+    assert row["billing"]["total_used_lessons"] == 5
+    assert row["billing"]["total_remaining_lessons"] == 11
+
+    # An ordinary lesson after the old subscription's calendar end still
+    # consumes the oldest carried-forward lesson before touching the new pack.
+    later_date = today + timedelta(days=1)
+    later = client.post("/lesson-sessions", headers=headers, json={
+        "group_id": group_id,
+        "starts_at": datetime.combine(
+            later_date, time(17), tzinfo=ZoneInfo("Europe/Kyiv")
+        ).isoformat(),
+    })
+    assert later.status_code == 201, later.text
+    marked = client.put(
+        f"/lesson-sessions/{later.json()['id']}/attendance",
+        headers=headers,
+        json={"items": [{"student_id": student_id, "status": "present"}]},
+    )
+    assert marked.status_code == 200, marked.text
+
+    subscriptions = client.get(
+        f"/student-subscriptions?student_id={student_id}",
+        headers=headers,
+    )
+    assert subscriptions.status_code == 200, subscriptions.text
+    by_id = {item["id"]: item for item in subscriptions.json()}
+    assert by_id[old_subscription_id]["used_lessons"] == 6
+    assert by_id[old_subscription_id]["remaining_lessons"] == 2
+    assert by_id[new_subscription_id]["used_lessons"] == 0
+    assert by_id[new_subscription_id]["remaining_lessons"] == 8
+
+    refreshed = client.get("/workspace/students/page", headers=headers)
+    row = next(item for item in refreshed.json()["items"] if item["student_id"] == student_id)
+    assert row["billing"]["total_remaining_lessons"] == 10
