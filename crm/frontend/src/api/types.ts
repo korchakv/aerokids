@@ -116,9 +116,9 @@ export type WorkspaceStudent = {
       lessons_included: number | null;
       status: "expired";
     } | null;
-    total_paid_lessons?: number;
-    total_used_lessons?: number;
-    total_remaining_lessons?: number;
+    total_paid_lessons?: number | null;
+    total_used_lessons?: number | null;
+    total_remaining_lessons?: number | null;
     next_due_date: string | null;
   } | null;
 };
