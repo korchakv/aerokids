@@ -728,7 +728,7 @@ class SubscriptionPlanCreate(BaseModel):
     lessons_included: int | None = Field(default=None, ge=1, le=365)
     usage_mode: Literal["attendance", "scheduled", "period"] = "attendance"
     absent_rule: Literal["consume", "dont_consume", "choice"] = "choice"
-    excused_rule: Literal["consume", "dont_consume", "makeup"] = "makeup"
+    excused_rule: Literal["consume", "dont_consume"] = "dont_consume"
     late_rule: Literal["consume", "dont_consume"] = "consume"
     end_rule: Literal["lessons", "date", "whichever_first"] = "whichever_first"
     renewal_trigger: Literal["last_lesson", "date", "manual"] = "last_lesson"
