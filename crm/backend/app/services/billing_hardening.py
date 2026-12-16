@@ -222,10 +222,10 @@ def run_renewals(
                 break
 
             next_start = _next_start(db, org_id, current, current.ends_on + timedelta(days=1))
-            credit_before = max(0, current.credit_minor)
-            applied_credit = min(credit_before, plan.price_minor)
-            carry_credit = max(0, credit_before - applied_credit)
-            amount_due = max(0, plan.price_minor - applied_credit)
+            # Overpayments remain on the previous pack and are not transferred.
+            applied_credit = 0
+            carry_credit = 0
+            amount_due = plan.price_minor
             child = StudentSubscription(
                 organization_id=org_id,
                 student_id=student.id,
@@ -259,7 +259,6 @@ def run_renewals(
             )
             db.add(payment)
             db.flush()
-            current.credit_minor = 0
             if current.ends_on < today:
                 current.status = SubscriptionStatus.EXPIRED
             crm.record_audit(db, org_id, "student", student.id, "subscription.renewed_hardened", {
