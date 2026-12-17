@@ -10,7 +10,8 @@ from app.api.deps import OrgAccess, get_current_user, get_db, get_org_access, ge
 from app.models.core import Organization, PaymentStatus, StaffRole, User
 from app.schemas import AttendanceBulkUpdate, AttendanceRead, AuditEventRead, ContactCreate, ContactRead, EnrollmentCreate, EnrollmentRead, GroupCreate, GroupDetail, GroupFormationCreate, GroupFormationResult, GroupMatchPreviewRequest, GroupMatchPreviewResponse, GroupOverviewItem, GroupRead, GroupRosterStudent, GroupScheduleCreate, GroupScheduleBatchCreate, GroupUpdate, GroupScheduleRead, IntakeCreate, IntakeDuplicateCheck, IntakeDuplicateResult, IntakeResult, LeadDeferUpdate, LeadDetailsUpdate, LeadListItem, LeadOutcomeUpdate, LessonSessionCreate, LessonSessionRead, LessonSessionUpdate, LocationCreate, LocationRead, LocationUpdate, OrganizationCreate, OrganizationMembershipCreate, OrganizationMembershipRead, OrganizationRead, OrganizationUpdate, OverviewReport, BillingRenewalResult, BillingRenewalRun, PaymentAdjustmentCreate, PaymentCancel, PaymentCreate, PaymentMarkPaid, PaymentPage, PaymentRead, PaymentReceiptCreate, PaymentRefundCreate, PaymentReminderCandidate, PaymentReminderMark, PaymentSummary, PaymentTransactionRead, SubscriptionChargeCreate, SubscriptionChargeResult, StaffAssignmentInfo, StaffCreate, StaffGroupAssignment, StaffLocationAssignment, StaffProfile, StaffRead, StaffUpdate, StudentAttendanceHistoryItem, StudentContactCreate, StudentCreate, StudentDetail, StudentGroupInfo, StudentLifecycleUpdate, StudentPreferencesRead, StudentPreferencesUpdate, StudentProfile, StudentRead, StudentStatusUpdate, StudentSubscriptionCreate, StudentSubscriptionRead, StudentTransfer, SubscriptionAutoRenewUpdate, SubscriptionPauseCreate, SubscriptionPauseRead, SubscriptionResumeCreate, StudentOverviewItem, SubscriptionPlanChangeCreate, SubscriptionPlanChangeResult, SubscriptionPlanCreate, SubscriptionPlanRead, SubscriptionPlanUpdate, TrialLessonComplete, TrialLessonCreate, TrialLessonRead, TrialLessonUpdate, WaitingCandidate
 from app.schemas import LeadCommentCreate, LeadCommentRead, LeadCommentUpdate, PotentialGroupProposalRead, PotentialGroupProposalWrite, PotentialSchedulePreview
-from app.auth import service as auth_service
+from app.auth import service as auth_service, sessions as auth_sessions
+from app.auth.schemas import RefreshSessionCreate
 from app.auth.schemas import AcceptInvitationCreate, InvitationStatusCreate, InvitationStatusResult, AuthTokenResponse, AuthUserInfo, BootstrapOwnerCreate, BootstrapOwnerResult, BootstrapStatus, LoginCreate, OrganizationInvitationCreate, OrganizationInvitationResult, PasswordResetComplete, PasswordResetLinkCreate, PasswordResetLinkResult
 from app.core.config import settings
 from app.core.security import auth_is_required
@@ -83,8 +84,19 @@ def auth_login(data: LoginCreate, request: Request, db: Session = Depends(get_db
         settings.auth_login_email_limit,
         settings.auth_login_window_minutes,
     )
-    token, user_info = auth_service.issue_login_token(db, data.email, data.password)
+    return auth_sessions.login_response(db, data.email, data.password, data.remember_me)
+
+
+@router.post("/auth/refresh", response_model=AuthTokenResponse)
+def auth_refresh(data: RefreshSessionCreate, db: Session = Depends(get_db)):
+    token, user_info = auth_sessions.refresh(db, data.refresh_token)
     return AuthTokenResponse(access_token=token, user=user_info)
+
+
+@router.post("/auth/logout", status_code=204)
+def auth_logout(data: RefreshSessionCreate, db: Session = Depends(get_db)):
+    auth_sessions.revoke(db, data.refresh_token)
+    return Response(status_code=204)
 
 
 @router.get("/auth/me", response_model=AuthUserInfo)

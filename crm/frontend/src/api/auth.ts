@@ -1,14 +1,14 @@
 import type { AuthUser, InvitationStatus, Session } from "./types";
-import { request, saveSession, loadSession } from "./client";
+import { request, saveSession, loadSession, sameSession } from "./client";
 
-export async function login(email: string, password: string): Promise<Session> {
-  const result = await request<{ access_token: string; user: AuthUser }>("/auth/login", {
+export async function login(email: string, password: string, rememberMe = true): Promise<Session> {
+  const result = await request<{ access_token: string; refresh_token?: string | null; user: AuthUser }>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, remember_me: rememberMe }),
   });
   const organizationId = result.user.memberships[0]?.organization_id;
   if (!organizationId) throw new Error("Для цього користувача немає доступної організації");
-  const session = { accessToken: result.access_token, user: result.user, organizationId };
+  const session = { accessToken: result.access_token, refreshToken: rememberMe ? result.refresh_token ?? undefined : undefined, user: result.user, organizationId };
   saveSession(session);
   return session;
 }
@@ -17,12 +17,13 @@ export async function refreshMe(session: Session): Promise<Session> {
   const user = await request<AuthUser>("/auth/me", {
     headers: { Authorization: `Bearer ${session.accessToken}` },
   }, session);
-  const organizationId = user.memberships.some((m) => m.organization_id === session.organizationId)
-    ? session.organizationId
+  const latest = loadSession();
+  if (!latest || !sameSession(latest, session)) throw new Error("Сесія змінилася. Увійдіть повторно.");
+  const organizationId = user.memberships.some((m) => m.organization_id === latest.organizationId)
+    ? latest.organizationId
     : user.memberships[0]?.organization_id;
   if (!organizationId) throw new Error("Немає доступної організації");
-  const updated = { ...session, user, organizationId };
-  if (loadSession()?.accessToken !== session.accessToken) throw new Error("Сесія змінилася. Увійдіть повторно.");
+  const updated = { ...latest, user, organizationId };
   saveSession(updated);
   return updated;
 }
@@ -31,7 +32,9 @@ export function changeOrganization(session: Session, organizationId: string): Se
   if (!session.user.memberships.some((m) => m.organization_id === organizationId)) {
     throw new Error("Немає доступу до цієї організації");
   }
-  const updated = { ...session, organizationId };
+  const latest = loadSession();
+  if (!latest || !sameSession(latest, session)) throw new Error("Сесія змінилася. Увійдіть повторно.");
+  const updated = { ...latest, organizationId };
   saveSession(updated);
   return updated;
 }

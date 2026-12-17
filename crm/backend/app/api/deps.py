@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import service as auth_service
+from app.auth import service as auth_service, sessions as auth_sessions
 from app.core.config import settings
 from app.core.security import auth_is_required, decode_access_token, validate_access_token_credential
 from app.db.session import SessionLocal
@@ -47,7 +47,8 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Authentication required")
     user_id = decode_access_token(credentials.credentials)
     user = auth_service.get_user(db, user_id)
-    validate_access_token_credential(credentials.credentials, user.password_hash)
+    session_id = validate_access_token_credential(credentials.credentials, user.password_hash)
+    auth_sessions.validate(db, session_id, user)
     return user
 
 
@@ -58,7 +59,8 @@ def _membership_for_token(
 ) -> tuple[OrganizationMembership, UUID]:
     user_id = decode_access_token(credentials.credentials)
     user = auth_service.get_user(db, user_id)
-    validate_access_token_credential(credentials.credentials, user.password_hash)
+    session_id = validate_access_token_credential(credentials.credentials, user.password_hash)
+    auth_sessions.validate(db, session_id, user)
     membership = db.scalar(select(OrganizationMembership).where(
         OrganizationMembership.organization_id == org_id,
         OrganizationMembership.user_id == user_id,

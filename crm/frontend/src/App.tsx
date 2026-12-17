@@ -1,4 +1,4 @@
-import { SESSION_EXPIRED_EVENT, sessionExpiresAt, expireSession } from "./api/client";
+import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UiIcon, navigationIcon } from "./components/UiIcon";
@@ -41,7 +41,7 @@ import { applyWorkspace, crmStatusLabel, crmStatusValue, workspaceGroupToGroupIt
 import { cleanSpaces, emailError, formatUaPhone, fullNameError, normalizeUaPhone, normalizedSearch, personNameError, searchMatches, uaPhoneError } from "./utils/contact";
 import { addLocalDays, dateValue, dayOffsetForDate, defaultPaymentDueDate, lessonWeekdayLabel, localDateInput, startOfLocalWeek, toLocalDateTimeInput, weekdayLong } from "./utils/date";
 import { AvailabilityWindowEditor, DateTimeEditor, DAY_NAMES, DurationSelect, ScheduleSlotEditor, TimeSelect, type AvailabilitySlot, type AvailabilityWindowDraft, type DraftScheduleSlot } from "./components/ScheduleEditors";
-import { apiDelete, apiEnabled, apiGet, apiPatch, apiPost, apiPut, changeOrganization, checkIntakeDuplicates, clearSession, loadAttendance, loadAuditEvents, loadGroupDetail, loadGroupRoster, loadOperations, loadOverviewReport, loadPaymentPage, loadPaymentReminders, loadStudentPayments, loadSession, loadStudentAttendanceHistory, loadTeaching, loadWorkspace, loadWorkspaceGroupsPage, loadWorkspaceStudentsPage, recordPaymentReminder, refreshMe, runBillingRenewals, downloadStudentsExcel, type ApiAuditEvent, type ApiLeadComment, type ApiGroupDetail, type ApiGroupRosterStudent, type ApiPaymentReminder, type ApiStudentAttendanceHistoryItem, type ApiStudentSubscription, type IntakeDuplicateMatch, type OverviewReport, type Session, type WorkspaceBundle, type WorkspaceStudent } from "./api";
+import { apiDelete, apiEnabled, apiGet, apiPatch, apiPost, apiPut, changeOrganization, checkIntakeDuplicates, loadAttendance, loadAuditEvents, loadGroupDetail, loadGroupRoster, loadOperations, loadOverviewReport, loadPaymentPage, loadPaymentReminders, loadStudentPayments, loadSession, loadStudentAttendanceHistory, loadTeaching, loadWorkspace, loadWorkspaceGroupsPage, loadWorkspaceStudentsPage, recordPaymentReminder, refreshMe, runBillingRenewals, downloadStudentsExcel, type ApiAuditEvent, type ApiLeadComment, type ApiGroupDetail, type ApiGroupRosterStudent, type ApiPaymentReminder, type ApiStudentAttendanceHistoryItem, type ApiStudentSubscription, type IntakeDuplicateMatch, type OverviewReport, type Session, type WorkspaceBundle, type WorkspaceStudent } from "./api";
 
 
 type UiScale = 1 | 1.1 | 1.25 | 1.4;
@@ -432,8 +432,32 @@ function App() {
       });
       setSessionExpired(true);
     };
+    const onRefreshed = (event: Event) => {
+      const updated = (event as CustomEvent<Session>).detail;
+      setSession(current => sameSession(current, updated) ? updated : current);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY || event.storageArea !== localStorage) return;
+      // A different account (or logout) in another tab must not leave the
+      // former account's workspace on screen.
+      const latest = loadSession();
+      setSession(current => {
+        if (!current?.refreshToken) return current;
+        if (!latest || !sameSession(latest, current)) {
+          window.location.reload();
+          return null;
+        }
+        return latest;
+      });
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    window.addEventListener(SESSION_REFRESHED_EVENT, onRefreshed);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+      window.removeEventListener(SESSION_REFRESHED_EVENT, onRefreshed);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -441,16 +465,21 @@ function App() {
     let cancelled = false;
     const checkExpiry = () => {
       const expiresAt = sessionExpiresAt(session);
-      if (expiresAt !== null && expiresAt <= Date.now()) expireSession(session);
+      if (expiresAt !== null && expiresAt <= Date.now()) {
+        ensureSession(session).catch(error => {
+          if (!cancelled) setWorkspaceError(error instanceof Error ? error.message : "Не вдалося поновити сесію CRM.");
+        });
+      }
     };
     checkExpiry();
     const expiresAt = sessionExpiresAt(session);
     const timer = expiresAt === null ? undefined : window.setTimeout(checkExpiry, Math.max(0, Math.min(2_147_483_647, expiresAt - Date.now())));
+    const retry = window.setInterval(checkExpiry, 60_000);
     const onVisible = () => { if (document.visibilityState === "visible") checkExpiry(); };
     window.addEventListener("focus", checkExpiry);
     document.addEventListener("visibilitychange", onVisible);
     refreshMe(session).then(updated => {
-      if (!cancelled && loadSession()?.accessToken === session.accessToken) setSession(updated);
+      if (!cancelled && loadSession()?.accessToken === updated.accessToken) setSession(updated);
     }).catch(error => {
       // A network/server outage is not a reason to discard a valid login.
       if (!cancelled) setWorkspaceError(error instanceof Error ? error.message : "Не вдалося перевірити з’єднання із CRM.");
@@ -458,6 +487,7 @@ function App() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearInterval(retry);
       window.removeEventListener("focus", checkExpiry);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -3381,7 +3411,7 @@ function App() {
           <div className="headerTitleBar">
             <div><p className="eyebrow">{headerContext}</p><h1>{active}</h1></div>
             <div className="mobileTopIcons">
-              {session && <button className="search iconButton mobileLogoutButton" aria-label="Вийти" title="Вийти" onClick={() => { clearSession(); setSession(null); }}><UiIcon name="logout" size={19} /></button>}
+              {session && <button className="search iconButton mobileLogoutButton" aria-label="Вийти" title="Вийти" onClick={() => { void logoutSession(session).catch(error => window.alert(error.message)); setSession(null); }}><UiIcon name="logout" size={19} /></button>}
             </div>
           </div>
           <div className="headerActions">
@@ -3412,7 +3442,7 @@ function App() {
             />
             {canManageLeads && <button className="primary headerPrimaryAction" onClick={() => setShowLeadForm(true)}><UiIcon name="plus" size={17} /><span>Нова заявка</span></button>}
 
-            {session && <button className="search iconButton logoutButton" aria-label="Вийти" title="Вийти" onClick={() => { clearSession(); setSession(null); }}><UiIcon name="logout" size={18} /></button>}
+            {session && <button className="search iconButton logoutButton" aria-label="Вийти" title="Вийти" onClick={() => { void logoutSession(session).catch(error => window.alert(error.message)); setSession(null); }}><UiIcon name="logout" size={18} /></button>}
           </div>
         </header>
 

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.auth import service as auth_service
+from app.auth import service as auth_service, sessions as auth_sessions
 from app.auth.schemas import AuthTokenResponse, LoginCreate
 from app.core.config import settings
 from app.models.core import Organization
@@ -43,8 +43,7 @@ def auth_login(data: LoginCreate, request: Request, db: Session = Depends(get_db
         settings.auth_login_email_limit,
         settings.auth_login_window_minutes,
     )
-    token, user_info = auth_service.issue_login_token(db, data.email, data.password)
-    return AuthTokenResponse(access_token=token, user=user_info)
+    return auth_sessions.login_response(db, data.email, data.password, data.remember_me)
 
 
 @router.post("/public/intake/{organization_slug}", response_model=IntakeResult, status_code=201)

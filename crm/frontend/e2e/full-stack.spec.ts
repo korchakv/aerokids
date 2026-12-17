@@ -34,7 +34,7 @@ test("moving a lead to waiting does not start enrollment", async ({ page }) => {
   const childName = `Waitlist ${uniqueSuffix}`;
   const childPhone = `+38067${Math.floor(1_000_000 + Math.random() * 9_000_000)}`;
   const intake = await page.evaluate(async ({ childName, childPhone }) => {
-    const session = JSON.parse(sessionStorage.getItem("school-crm-session") ?? "null");
+    const session = JSON.parse((sessionStorage.getItem("school-crm-session") ?? localStorage.getItem("school-crm-session")) ?? "null");
     const response = await fetch("/api/intake", {
       method: "POST",
       headers: {
@@ -103,7 +103,7 @@ test("a scheduled trial date and time can be edited from the lead card", async (
   const childName = "Editable Trial " + suffix;
   const childPhone = "+38067" + String(Math.floor(1_000_000 + Math.random() * 9_000_000));
   const setup = await page.evaluate(async ({ childName, childPhone }) => {
-    const session = JSON.parse(sessionStorage.getItem("school-crm-session") ?? "null");
+    const session = JSON.parse((sessionStorage.getItem("school-crm-session") ?? localStorage.getItem("school-crm-session")) ?? "null");
     const headers = {
       "Content-Type": "application/json",
       Authorization: "Bearer " + session.accessToken,
@@ -418,7 +418,7 @@ test("no-show follow-up and close actions open, save, and close correctly", asyn
   const childName = "NoShow " + suffix;
   const childPhone = "+38067" + String(Math.floor(1_000_000 + Math.random() * 9_000_000));
   const setup = await page.evaluate(async ({ childName, childPhone }) => {
-    const session = JSON.parse(sessionStorage.getItem("school-crm-session") ?? "null");
+    const session = JSON.parse((sessionStorage.getItem("school-crm-session") ?? localStorage.getItem("school-crm-session")) ?? "null");
     const headers = {
       "Content-Type": "application/json",
       Authorization: "Bearer " + session.accessToken,
