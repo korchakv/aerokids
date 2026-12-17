@@ -9,7 +9,8 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.auth.service import auth_user_info, get_user
+from app.auth.schemas import AuthTokenResponse
+from app.auth.service import auth_user_info, authenticate_user, get_user
 from app.core.security import create_access_token, credential_fingerprint
 from app.models.core import AuthSession, User
 
@@ -44,6 +45,15 @@ def issue(db: Session, user: User) -> tuple[str, str]:
     access = create_access_token(user.id, user.password_hash, row.id)
     db.commit()
     return access, raw
+
+
+def login_response(db: Session, email: str, password: str, remember_me: bool) -> AuthTokenResponse:
+    user = authenticate_user(db, email, password)
+    info = auth_user_info(db, user)
+    if remember_me and info.memberships:
+        access, raw = issue(db, user)
+        return AuthTokenResponse(access_token=access, user=info, refresh_token=raw)
+    return AuthTokenResponse(access_token=create_access_token(user.id, user.password_hash), user=info)
 
 
 def refresh(db: Session, raw: str):

@@ -84,11 +84,7 @@ def auth_login(data: LoginCreate, request: Request, db: Session = Depends(get_db
         settings.auth_login_email_limit,
         settings.auth_login_window_minutes,
     )
-    token, user_info = auth_service.issue_login_token(db, data.email, data.password)
-    refresh_token = None
-    if data.remember_me and user_info.memberships:
-        token, refresh_token = auth_sessions.issue(db, auth_service.get_user(db, user_info.id))
-    return AuthTokenResponse(access_token=token, user=user_info, refresh_token=refresh_token)
+    return auth_sessions.login_response(db, data.email, data.password, data.remember_me)
 
 
 @router.post("/auth/refresh", response_model=AuthTokenResponse)
