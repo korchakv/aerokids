@@ -19,6 +19,7 @@ export type AuthUser = {
 
 export type Session = {
   accessToken: string;
+  refreshToken?: string;
   user: AuthUser;
   organizationId: string;
 };

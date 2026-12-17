@@ -9,6 +9,7 @@ export function LoginView({ onAuthenticated, theme, onToggleTheme, notice }: { n
   const [inviteName, setInviteName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [bootstrapAvailable, setBootstrapAvailable] = useState(false);
@@ -48,7 +49,7 @@ export function LoginView({ onAuthenticated, theme, onToggleTheme, notice }: { n
     setError("");
     setLoading(true);
     try {
-      onAuthenticated(await login(email, password));
+      onAuthenticated(await login(email, password, rememberMe));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не вдалося увійти");
     } finally {
@@ -190,6 +191,8 @@ export function LoginView({ onAuthenticated, theme, onToggleTheme, notice }: { n
           <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label>Пароль<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
           {error && <div className="loginError">{error}</div>}
+          <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} style={{ width: "auto", minHeight: 0 }} /> Залишатися в системі на цьому пристрої</label>
+          <small className="loginNote">Вимкніть цю опцію на спільному комп’ютері.</small>
           <button className="primary full loginAction" disabled={loading}><UiIcon name="login" size={18} /><span>{loading ? "Входимо…" : "Увійти"}</span></button>
         </form>
         <small className="loginNote">Доступ визначається роллю в конкретній організації.</small>

@@ -10,7 +10,7 @@ test("potential groups keep one selected schedule and require renewed consent", 
   const suffix = Array.from(randomBytes(10), (value) => String.fromCharCode(97 + value % 26)).join("");
   const names = [`Підбір Анна ${suffix}`, `Підбір Богдан ${suffix}`];
   await page.evaluate(async (names) => {
-    const session = JSON.parse(sessionStorage.getItem("school-crm-session")!);
+    const session = JSON.parse((sessionStorage.getItem("school-crm-session") ?? localStorage.getItem("school-crm-session"))!);
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}`, "X-Organization-Id": session.organizationId };
     const request = async (path: string, method: string, body: unknown) => {
       const response = await fetch(`/api${path}`, { method, headers, body: JSON.stringify(body) });

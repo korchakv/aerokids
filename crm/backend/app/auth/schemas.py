@@ -35,6 +35,7 @@ class BootstrapOwnerCreate(BaseModel):
 class LoginCreate(BaseModel):
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=1, max_length=200)
+    remember_me: bool = False
 
     _email = field_validator("email")(normalize_email)
 
@@ -60,6 +61,11 @@ class AuthTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: AuthUserInfo
+    refresh_token: str | None = None
+
+
+class RefreshSessionCreate(BaseModel):
+    refresh_token: str = Field(min_length=64, max_length=64)
 
 
 class BootstrapOwnerResult(BaseModel):

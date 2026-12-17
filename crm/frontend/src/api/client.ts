@@ -1,7 +1,7 @@
-import type { Session } from "./types";
+import type { AuthUser, Session } from "./types";
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
-const STORAGE_KEY = "school-crm-session";
+export const STORAGE_KEY = "school-crm-session";
 
 export const apiEnabled = Boolean(API_URL);
 
@@ -267,6 +267,7 @@ function emitMutationSaved(path: string, method: string) {
 }
 
 export const SESSION_EXPIRED_EVENT = "crm:session-expired";
+export const SESSION_REFRESHED_EVENT = "crm:session-refreshed";
 const SESSION_EXPIRED_MESSAGE = "Сесія завершилася. Увійдіть у CRM повторно, щоб продовжити роботу.";
 
 // The JWT expiry is used only for UI timing. The server still verifies the signature.
@@ -285,14 +286,71 @@ export function expireSession(session: Session) {
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { accessToken: session.accessToken } }));
 }
 
+export function sameSession(a: Session | null, b: Session): boolean {
+  if (!a) return false;
+  return b.refreshToken ? a.refreshToken === b.refreshToken : a.accessToken === b.accessToken;
+}
+
+const pendingRefresh = new Map<string, Promise<Session>>();
+
+export async function ensureSession(session: Session, forceRefresh = false): Promise<Session> {
+  const current = loadSession();
+  if (!current || !sameSession(current, session)) throw new Error(SESSION_EXPIRED_MESSAGE);
+  const expiresAt = sessionExpiresAt(current);
+  if (!forceRefresh && (expiresAt === null || expiresAt > Date.now() + (current.refreshToken ? 30_000 : 0))) return current;
+  const refreshToken = current.refreshToken;
+  if (!refreshToken) {
+    expireSession(current);
+    throw new Error(SESSION_EXPIRED_MESSAGE);
+  }
+  const pending = pendingRefresh.get(refreshToken);
+  if (pending) return pending;
+  const renewal = (async () => {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    } catch {
+      throw new Error("Не вдалося поновити з’єднання із CRM. Спробуйте ще раз.");
+    }
+    if (response.status === 401) {
+      const latest = loadSession();
+      if (latest && sameSession(latest, current)) expireSession(latest);
+      throw new Error(SESSION_EXPIRED_MESSAGE);
+    }
+    if (!response.ok) throw await responseError(response, "/auth/refresh", "POST");
+    const result: { access_token: string; user: AuthUser } = await response.json();
+    const latest = loadSession();
+    if (!latest || !sameSession(latest, current)) throw new Error(SESSION_EXPIRED_MESSAGE);
+    const organizationId = result.user.memberships.some(m => m.organization_id === latest.organizationId)
+      ? latest.organizationId : result.user.memberships[0]?.organization_id;
+    if (!organizationId) {
+      expireSession(latest);
+      throw new Error(SESSION_EXPIRED_MESSAGE);
+    }
+    const updated = { ...latest, accessToken: result.access_token, user: result.user, organizationId };
+    saveSession(updated);
+    window.dispatchEvent(new CustomEvent(SESSION_REFRESHED_EVENT, { detail: updated }));
+    return updated;
+  })();
+  pendingRefresh.set(refreshToken, renewal);
+  try {
+    return await renewal;
+  } finally {
+    pendingRefresh.delete(refreshToken);
+  }
+}
+
 export async function authenticatedResponse(path: string, init: RequestInit = {}, session?: Session): Promise<Response> {
   if (!API_URL) throw new Error("CRM не підключена до сервера. Перевірте налаштування API.");
   if (session) {
-    const expiresAt = sessionExpiresAt(session);
-    if (expiresAt !== null && expiresAt <= Date.now()) {
-      expireSession(session);
-      throw new Error(SESSION_EXPIRED_MESSAGE);
-    }
+    const organizationId = session.organizationId;
+    session = await ensureSession(session);
+    // Never silently replay a pending operation against a different organization.
+    if (session.organizationId !== organizationId) throw new Error("Організація змінилася. Повторіть дію.");
   }
   const headers = new Headers(init.headers);
   if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
@@ -300,9 +358,23 @@ export async function authenticatedResponse(path: string, init: RequestInit = {}
     headers.set("Authorization", `Bearer ${session.accessToken}`);
     headers.set("X-Organization-Id", session.organizationId);
   }
-  let response: Response;
-  try { response = await fetch(`${API_URL}${path}`, { ...init, headers }); }
-  catch { throw new Error("Не вдалося з’єднатися із сервером CRM. Перевірте інтернет-з’єднання та спробуйте ще раз."); }
+  const send = async (): Promise<Response> => {
+    try { return await fetch(`${API_URL}${path}`, { ...init, headers }); }
+    catch { throw new Error("Не вдалося з’єднатися із сервером CRM. Перевірте інтернет-з’єднання та спробуйте ще раз."); }
+  };
+  let response = await send();
+  if (response.status === 401 && session?.refreshToken) {
+    const detail = await response.clone().json().catch(() => null);
+    // The server rejected authentication before processing the operation.
+    // A revoked session or changed credentials must not be refreshed.
+    if (detail?.detail === "Invalid or expired access token") {
+      const renewed = await ensureSession(session, true);
+      if (renewed.organizationId !== session.organizationId) throw new Error("Організація змінилася. Повторіть дію.");
+      session = renewed;
+      headers.set("Authorization", `Bearer ${session.accessToken}`);
+      response = await send();
+    }
+  }
   if (response.status === 401 && session) {
     expireSession(session);
     throw new Error(SESSION_EXPIRED_MESSAGE);
@@ -319,28 +391,51 @@ export async function request<T>(path: string, init: RequestInit = {}, session?:
 
 export function loadSession(): Session | null {
   try {
-    let raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        sessionStorage.setItem(STORAGE_KEY, raw);
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    }
-    return raw ? JSON.parse(raw) as Session : null;
+    const raw = sessionStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const session = JSON.parse(raw) as Session;
+    if (!session.accessToken || !session.user || !session.organizationId) return null;
+    return session;
   } catch {
     return null;
   }
 }
 
 export function saveSession(session: Session) {
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  localStorage.removeItem(STORAGE_KEY);
+  const raw = JSON.stringify(session);
+  if (session.refreshToken) {
+    localStorage.setItem(STORAGE_KEY, raw);
+    sessionStorage.removeItem(STORAGE_KEY);
+  } else {
+    sessionStorage.setItem(STORAGE_KEY, raw);
+    localStorage.removeItem(STORAGE_KEY);
+  }
 }
 
 export function clearSession() {
   sessionStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(STORAGE_KEY);
+}
+
+export async function logoutSession(session: Session): Promise<void> {
+  const latest = loadSession();
+  if (!latest || !sameSession(latest, session)) return;
+  clearSession();
+  if (latest.refreshToken) {
+    // Revocation is attempted even if the access token expired; never persist
+    // the credential again if the network is unavailable during logout.
+    try {
+      const response = await fetch(`${API_URL}/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: latest.refreshToken }),
+        keepalive: true,
+      });
+      if (!response.ok) throw new Error("Не вдалося завершити сесію на сервері.");
+    } catch {
+      throw new Error("Ви вийшли на цьому пристрої, але сервер не підтвердив завершення сесії.");
+    }
+  }
 }
 
 export function apiGet<T>(path: string, session: Session) {
