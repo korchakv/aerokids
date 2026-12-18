@@ -1178,7 +1178,10 @@ def add_payment_receipt(
     note: str | None = None,
     actor_user_id: UUID | None = None,
 ) -> Payment:
-    payment = scoped_get(db, Payment, org_id, payment_id)
+    payment = db.scalar(select(Payment).where(Payment.organization_id == org_id,
+        Payment.id == payment_id).with_for_update().execution_options(populate_existing=True))
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
     if payment.status in {PaymentStatus.CANCELLED, PaymentStatus.REFUNDED}:
         raise HTTPException(status_code=409, detail="This charge cannot accept payments")
 

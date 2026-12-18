@@ -98,6 +98,7 @@ def test_reminder_stages_and_repeat_save(client):
     s.mark(b)
     assert s.balance() == 1
     s.mark(c)
+    assert s.get()["rows"][0]["waiting"]
     payments = s.get("/payments")
     assert len(payments) == 2
     s.mark(c)
@@ -123,6 +124,7 @@ def test_choice_and_historical_correction(client):
     s.mark(c)
     assert s.balance() == -1
     s.mark(b, "excused")
+    assert next(p["due_date"] for p in s.get("/payments") if p["status"] == "pending") is None
     assert s.balance() == 0
     assert len(s.get("/payments")) == 2
 
@@ -133,3 +135,27 @@ def test_manual_exhaustion_and_no_invented_due_date(client):
     s.mark(s.lesson(1))
     assert s.get()["rows"][0]["balance"] == 0
     assert len(s.get("/payments")) == 1
+
+
+def test_schedule_after_renewal(client):
+    s = School(client, 2)
+    s.pay(s.charge())
+    s.mark(s.lesson(1))
+    s.mark(s.lesson(2))
+    def deadline():
+        return next(p["due_date"] for p in s.get("/payments") if p["status"] == "pending")
+    assert deadline() is None
+    s.lesson(5)
+    s.post("/billing/renewals/run")
+    assert deadline() == str(date.today() + timedelta(days=5))
+
+
+def test_transfer_keeps_remaining_units(client):
+    s = School(client)
+    s.pay(s.charge())
+    s.mark(s.lesson(1))
+    new = s.post("/groups", name="New Group", capacity=6)
+    s.post(f"/students/{s.sid}/transfer", to_group_id=new["id"], started_at=str(date.today()+timedelta(days=2)))
+    s.group = new["id"]
+    assert not s.mark(s.lesson(3))["pending_unit"]
+    assert s.balance() == 6

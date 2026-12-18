@@ -2723,7 +2723,7 @@ function App() {
         await apiPost(`/payments/${paymentActionId}/receipts`, {
           amount_minor,
           method: paymentActionMethod,
-          note: paymentActionReason.trim() || "Часткова оплата",
+          note: paymentActionReason.trim() || "Оплата абонемента",
         }, session);
       } else if (paymentActionType === "refund") {
         await apiPost(`/payments/${paymentActionId}/refunds`, {
@@ -4056,7 +4056,7 @@ function App() {
         paymentAutoRenew={paymentAutoRenew}
         paymentSaving={paymentSaving}
         onClosePaymentForm={() => setShowPaymentForm(false)}
-        onPaymentStudentChange={setPaymentStudentId}
+        onPaymentStudentChange={id => {setPaymentStudentId(id); setPaymentDueDate("");}}
         onPaymentPlanChange={setPaymentPlanId}
         onPaymentDueDateChange={setPaymentDueDate}
         onPaymentAutoRenewChange={setPaymentAutoRenew}

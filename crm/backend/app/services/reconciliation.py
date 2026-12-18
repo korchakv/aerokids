@@ -278,6 +278,9 @@ def reverse_unit(db, org, lesson, mark, actor):
     if later:
         later.subscription_id = parent.id
         link.session_id = later.session_id
+        moved = crm.scoped_get(db, LessonSession, org, later.session_id)
+        payment.due_date = _first_future_group_lesson_date(db, org, child.group_id,
+            hardening._local_date(db, org, moved.starts_at) + timedelta(days=1))
         db.flush()
         return
     if hardening._subscription_used_units(db, org, child.id) or db.scalar(select(StudentSubscription.id).where(

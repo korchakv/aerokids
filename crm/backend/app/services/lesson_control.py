@@ -142,11 +142,13 @@ def control(db, org):
     invoices = defaultdict(list)
     for item in reminder_queue(db, org):
         invoices[item["student_id"]].append(item)
+    parents = {}
     packs = {}
     for pack in db.scalars(select(StudentSubscription).where(StudentSubscription.organization_id == org,
             StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
             StudentSubscription.lessons_included > 0).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)):
         packs[pack.student_id] = pack.id
+        parents[pack.student_id] = pack.renewal_of_id
     history = defaultdict(list)
     for event in db.scalars(select(BillingContact).where(BillingContact.organization_id == org)
             .order_by(BillingContact.created_at.desc())):
@@ -187,7 +189,7 @@ def control(db, org):
         if latest:
             same = latest["task"] == task
             same_invoice = task.startswith("invoice/") and latest["task"].split("/")[:2] == task.split("/")[:2]
-            same_pack = latest["task"].startswith("visit/") and actionable and latest["task"].split("/")[1] == str(packs.get(sid))
+            same_pack = latest["task"].startswith("visit/") and actionable and latest["task"].split("/")[1] in ({str(packs.get(sid))} | ({str(parents[sid])} if parents.get(sid) and balance <= 0 else set()))
             if same or same_invoice or same_pack:
                 follow = latest["follow_on"]
                 if follow and follow <= today:
