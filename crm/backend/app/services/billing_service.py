@@ -772,6 +772,8 @@ def create_subscription_charge(db: Session, org_id: UUID, data, actor_user_id: U
         },
         actor_user_id=actor_user_id,
     )
+    from app.services.lesson_control import attach_pending
+    attach_pending(db, org_id, subscription, actor_user_id)
     db.commit()
     db.refresh(subscription)
     db.refresh(payment)
@@ -1201,6 +1203,10 @@ def add_payment_receipt(
     finance = _sync_payment_state(db, org_id, payment)
     payment.method = method
     payment.paid_at = occurred_at if finance["balance_minor"] == 0 else None
+    if payment.subscription_id:
+        from app.services.lesson_control import attach_pending
+        db.flush()
+        attach_pending(db, org_id, scoped_get(db, StudentSubscription, org_id, payment.subscription_id), actor_user_id)
     record_audit(
         db,
         org_id,
@@ -1609,7 +1615,8 @@ def mark_payment_reminder_sent(
         if not summary["needs_renewal"]:
             raise HTTPException(status_code=409, detail="Lesson package is not exhausted")
     else:
-        expected = _payment_reminder_stage(payment.due_date, date.today())
+        from app.services.hardening import organization_today
+        expected = _payment_reminder_stage(payment.due_date, organization_today(db, org_id))
         if expected is None or expected[0] != stage:
             raise HTTPException(status_code=409, detail="Reminder stage is no longer current")
 

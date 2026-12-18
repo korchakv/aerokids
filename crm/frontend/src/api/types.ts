@@ -294,6 +294,7 @@ export type ApiLessonSession = {
 };
 
 export type ApiAttendance = {
+  consume_lesson?: boolean;
   id: string;
   organization_id: string;
   session_id: string;

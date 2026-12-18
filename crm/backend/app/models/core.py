@@ -620,3 +620,16 @@ class AuditEvent(Base):
     event_type: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
     payload: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
+
+
+class BillingContact(Base):
+    __tablename__ = "billing_contacts"
+    __table_args__ = (Index("ix_contacts_org_student", "organization_id", "student_id"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    task: Mapped[str] = mapped_column(String(180))
+    outcome: Mapped[str] = mapped_column(String(40))
+    follow_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

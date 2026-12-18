@@ -193,8 +193,8 @@ export function BillingDialogs({
         <p className="eyebrow">Нарахування</p><h2>Створити оплату</h2>
         <label>Учень<select value={paymentStudentId} onChange={(event) => onPaymentStudentChange(event.target.value)}>{activeStudents.map((student) => <option value={student.id} key={student.id}>{student.child} · відповідальний: {student.parent}</option>)}</select></label>
         <label>Абонемент<select value={paymentPlanId} onChange={(event) => onPaymentPlanChange(event.target.value)}>{pricedActivePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)}</option>)}</select></label>
-        <label>Оплатити до<input type="date" value={paymentDueDate} min={paymentMinDate} onChange={(event) => onPaymentDueDateChange(event.target.value)} /></label>
-        <label className="toggleRow"><input type="checkbox" checked={paymentAutoRenew} onChange={(event) => onPaymentAutoRenewChange(event.target.checked)} /><span><b>Автопродовження</b><small>Наступне нарахування створиться автоматично перед завершенням цього періоду.</small></span></label>
+        <label>Оплатити до (порожньо — дата початку)<input type="date" value={paymentDueDate} min={paymentMinDate} onChange={(event) => onPaymentDueDateChange(event.target.value)} /></label>
+        <label className="toggleRow"><input type="checkbox" checked={paymentAutoRenew} onChange={(event) => onPaymentAutoRenewChange(event.target.checked)} /><span><b>Автопродовження</b><small>Пакет занять продовжується після останнього списання. Календарний тариф — за датою.</small></span></label>
         {activeStudents.length === 0 && <div className="formNotice">Спочатку зарахуйте хоча б одного учня.</div>}
         {pricedActivePlans.length === 0 && <div className="formNotice">Створіть або активуйте тариф із ціною, щоб зробити нарахування.</div>}
         <button className="primary full" disabled={paymentSaving || !paymentStudentId || !paymentPlanId || !plans.some((plan) => plan.id === paymentPlanId && plan.isActive && plan.price > 0)} onClick={() => void onCreatePayment()}>{paymentSaving ? "Створюємо…" : "Створити нарахування"}</button>
@@ -205,7 +205,7 @@ export function BillingDialogs({
       <div className="groupModal" onClick={(event) => event.stopPropagation()}>
         <button className="drawerClose" onClick={onClosePaymentAction}>×</button>
         <p className="eyebrow">Фінансова операція</p>
-        <h2>{paymentActionType === "partial" ? "Часткова оплата" : paymentActionType === "refund" ? "Повернення коштів" : "Коригування нарахування"}</h2>
+        <h2>{paymentActionType === "partial" ? "Прийняти оплату" : paymentActionType === "refund" ? "Повернення коштів" : "Коригування нарахування"}</h2>
         <label>Сума<input type="text" inputMode="decimal" value={paymentActionAmount} onChange={(event) => onPaymentActionAmountChange(event.target.value.replace(/[^0-9.,]/g, "").replace(",", "."))} placeholder="0" /></label>
         {paymentActionType === "partial" && <label>Спосіб<select value={paymentActionMethod} onChange={(event) => onPaymentActionMethodChange(event.target.value as PaymentMethod)}><option value="card">Картка</option><option value="cash">Готівка</option><option value="bank">Переказ</option></select></label>}
         {paymentActionType === "adjustment" && <label>Тип коригування<select value={paymentAdjustmentDirection} onChange={(event) => onPaymentAdjustmentDirectionChange(event.target.value as AdjustmentDirection)}><option value="decrease">Зменшити нарахування</option><option value="increase">Збільшити нарахування</option></select></label>}

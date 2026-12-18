@@ -690,10 +690,13 @@ class AttendanceMark(BaseModel):
 
 
 class AttendanceBulkUpdate(BaseModel):
+    override_reason: str | None = Field(None, max_length=300)
     items: list[AttendanceMark] = Field(min_length=1)
 
 
 class AttendanceRead(ORMModel):
+    consume_lesson: bool | None = None
+    pending_unit: bool = False
     id: UUID
     organization_id: UUID
     session_id: UUID

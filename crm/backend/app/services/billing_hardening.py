@@ -140,6 +140,15 @@ def run_renewals(
     if horizon < today:
         raise HTTPException(status_code=422, detail="Дата перевірки не може бути в минулому")
 
+    # A new pack can exist before the school publishes the next lesson.
+    from app.models.hardening import LessonDerivedBilling
+    for payment, pack in db.execute(select(Payment, StudentSubscription)
+            .join(StudentSubscription, StudentSubscription.id == Payment.subscription_id)
+            .join(LessonDerivedBilling, LessonDerivedBilling.payment_id == Payment.id)
+            .where(Payment.organization_id == org_id, StudentSubscription.organization_id == org_id,
+                   Payment.status == PaymentStatus.PENDING, Payment.due_date.is_(None))):
+        from app.services.reconciliation import _first_future_group_lesson_date
+        payment.due_date = _first_future_group_lesson_date(db, org_id, pack.group_id, pack.starts_on)
     resumed = _resume_due_pauses(db, org_id, today, actor_user_id)
     expired_rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
@@ -190,7 +199,7 @@ def run_renewals(
             # Lesson-triggered tariffs renew from attendance processing only
             # after the final included lesson is consumed. Calendar expiry is
             # not a reason to pre-create their next subscription/payment.
-            if plan.renewal_trigger == "last_lesson":
+            if plan.renewal_trigger != "date":
                 break
             existing_child = db.scalar(select(StudentSubscription).where(
                 StudentSubscription.organization_id == org_id,

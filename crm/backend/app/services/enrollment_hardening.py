@@ -137,6 +137,13 @@ def transfer(
                 db.commit()
                 db.refresh(row)
             return row
+        from app.models.core import StudentSubscription, SubscriptionStatus
+        for pack in db.scalars(select(StudentSubscription).where(
+            StudentSubscription.organization_id == org_id, StudentSubscription.student_id == student.id,
+            StudentSubscription.group_id == row.group_id, StudentSubscription.status != SubscriptionStatus.CANCELLED,
+            StudentSubscription.lessons_included > 0).with_for_update()):
+            if hardening._subscription_used_units(db, org_id, pack.id) < pack.lessons_included:
+                pack.group_id = target.id
         row.status = EnrollmentStatus.FINISHED
         # Enrollment intervals are date-based and inclusive. Ending on the
         # same date the target enrollment starts would put the student in

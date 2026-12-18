@@ -92,3 +92,45 @@ def resume_subscription(
         resume_on,
         access.user_id,
     )
+
+
+from datetime import date, timedelta
+from typing import Literal
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from app.models.core import BillingContact, Student
+from app.services.lesson_control import control
+
+
+class ContactResult(BaseModel):
+    student_id: UUID
+    task: str = Field(max_length=180)
+    outcome: Literal["called", "message", "promise", "retry", "missed", "pause", "stop"]
+    follow_on: date | None = None
+
+
+@router.get("/billing/control")
+def billing_control(access: OrgAccess = Depends(_require_finance_view), db: Session = Depends(get_db)):
+    return control(db, access.organization_id)
+
+
+@router.post("/billing/contact")
+def billing_contact(data: ContactResult, access: OrgAccess = Depends(_require_finance), db: Session = Depends(get_db)):
+    org = access.organization_id
+    db.scalar(select(Student.id).where(Student.organization_id == org, Student.id == data.student_id).with_for_update())
+    snapshot = control(db, org)
+    row = next((r for r in snapshot["rows"] if r["student_id"] == data.student_id and r["task"] == data.task), None)
+    if not row or row["waiting"]:
+        raise HTTPException(409, "Завдання вже змінилося. Оновіть список.")
+    today = snapshot["today"]
+    if data.outcome in ("promise", "retry") and not data.follow_on:
+        raise HTTPException(422, "Вкажіть дату наступного контакту")
+    follow = data.follow_on or today + timedelta(days={"missed": 1, "pause": 14, "stop": 30}.get(data.outcome, 3))
+    if follow < today:
+        raise HTTPException(422, "Дата не може бути в минулому")
+    db.add(BillingContact(organization_id=org, student_id=data.student_id, actor_id=access.user_id,
+        task=data.task, outcome=data.outcome, follow_on=follow))
+    crm.record_audit(db, org, "student", data.student_id, "billing.contact",
+        {"task": data.task, "outcome": data.outcome, "follow_on": follow.isoformat()}, access.user_id)
+    db.commit()
+    return {"ok": True}

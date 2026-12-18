@@ -3701,3 +3701,14 @@ html[data-theme="light"] .noShowCard .inlineEditLink{color:#922b39}
 .paymentArchiveError,.paymentArchiveEmpty{display:block;margin:0 0 8px 6px;font-size:10px;color:var(--ak-muted)}
 
 .paymentStudentBalance{padding:7px 12px 2px;color:var(--ak-accent-soft);font-size:12px;font-weight:600}
+
+.contactPanel { margin: 12px 0; padding: 16px; }
+.contactTabs,.contactEntry form {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.contactEntry {display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:14px;padding:16px 0;border-bottom:1px solid var(--ak-border)}
+.contactEntry small,.contactEntry details {display:block;margin-top:6px}
+.contactEntry input,.contactEntry select {max-width:100%;background:var(--ak-bg);color:inherit;padding:7px;border-radius:8px;border:1px solid var(--ak-border)}
+.contactEntry a {color:inherit}
+.contactEntry form small {flex-basis:100%}
+.contactEntry .link {font-size:inherit}
+.contactEntry summary,.contactPanel summary {cursor:pointer}
+@media(max-width:800px){.contactEntry{grid-template-columns:1fr}.contactEntry form{align-items:flex-start;flex-direction:column}}
