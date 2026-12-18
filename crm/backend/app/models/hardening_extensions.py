@@ -22,6 +22,7 @@ class AttendanceDecision(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lesson_sessions.id"), index=True, nullable=False)
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
     consume_lesson: Mapped[bool | None] = mapped_column(Boolean)
+    pending_unit: Mapped[bool | None] = mapped_column(Boolean)
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

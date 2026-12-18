@@ -543,10 +543,12 @@ def get_attendance_hardened(
 ):
     session = crm.scoped_get(db, LessonSession, access.organization_id, session_id)
     hardening.ensure_group_access(db, access.organization_id, access.user_id, access.role, session.group_id)
-    return list(db.scalars(select(Attendance).where(
+    from app.services.reconciliation import annotate_marks
+    rows = list(db.scalars(select(Attendance).where(
         Attendance.organization_id == access.organization_id,
         Attendance.session_id == session.id,
     ).order_by(Attendance.student_id)))
+    return annotate_marks(db, access.organization_id, session_id, rows)
 
 
 @router.post("/trial-lessons", response_model=TrialLessonRead, status_code=201)

@@ -1,3 +1,4 @@
+import { BillingControl, type Control } from "./features/billing/BillingControl";
 import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -316,8 +317,39 @@ function App() {
   const [groupEditSaving, setGroupEditSaving] = useState(false);
   const [groupDeleteSaving, setGroupDeleteSaving] = useState(false);
   const [groupEditError, setGroupEditError] = useState("");
-  const [paymentReminders, setPaymentReminders] = useState<ApiPaymentReminder[]>([]);
-  const [reminderSavingId, setReminderSavingId] = useState<EntityId | null>(null);
+  const [control, setControl] = useState<Control | null>(null);
+  const [controlError, setControlError] = useState("");
+  const controlVersion = useRef(0);
+  const refreshControl = async (current: Session) => {
+    const version = ++controlVersion.current;
+    try {
+      const data = await apiGet<Control>("/billing/control", current);
+      if (version === controlVersion.current) {setControl(data); setControlError("");}
+    } catch {
+      if (version === controlVersion.current) { setControl(null); setControlError("Не вдалося перевірити нагадування. Оновіть список."); }
+    }
+  };
+  const [journalNotice, setJournalNotice] = useState("");
+  const drafts = useRef(new Set<string>());
+  const [journalReload, reloadJournal] = useState(0);
+  const [journalFailed, setJournalFailed] = useState(false);
+  const [originalUnits, setOriginalUnits] = useState<Record<string, Record<string, boolean>>>({});
+  useEffect(() => {
+    setControl(null);
+    setControlError("");
+    setJournalNotice("");
+    drafts.current.clear();
+    setAttendance({});
+    setAttendanceNotes({});
+    setAttendanceConsume({});
+    return () => {controlVersion.current++;};
+  }, [session?.user.id, session?.organizationId]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (drafts.current.size) {e.preventDefault(); e.returnValue = true;} };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   const [showStaffForm, setShowStaffForm] = useState(false);
   const [showInviteForm, setShowInviteForm] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -503,14 +535,14 @@ function App() {
       const financeRole = ["owner", "admin", "accountant"].includes(role);
       const reportRole = ["owner", "admin", "manager", "accountant"].includes(role);
       if (financeRole) {
-        await runBillingRenewals(currentSession).catch(() => undefined);
+        await runBillingRenewals(currentSession).catch(() => setWorkspaceError("Автопродовження не перевірено. Оновіть CRM."));
       }
       const [bundle, operations, teaching, report, reminders] = await Promise.all([
         loadWorkspace(currentSession),
         loadOperations(currentSession),
         loadTeaching(currentSession),
         reportRole ? loadOverviewReport(currentSession) : Promise.resolve(null),
-        financeRole ? loadPaymentReminders(currentSession).catch(() => []) : Promise.resolve([]),
+        financeRole ? refreshControl(currentSession) : Promise.resolve(),
       ]);
       applyWorkspace(bundle, setLeads, setGroups, setStudentStates);
       applyOperations(operations, setLocations, setStaff, setPlans, setPayments, setSubscriptions);
@@ -536,7 +568,7 @@ function App() {
       }
       applyTeaching(teaching, setLessons, setGroups);
       setOverviewReport(report);
-      setPaymentReminders(reminders);
+
       setSelectedLessonId((current) => {
         if (teaching.lessons.some((item) => item.id === current)) return current;
         const now = Date.now();
@@ -2155,10 +2187,19 @@ function App() {
   useEffect(() => {
     if (!apiEnabled || !session || !selectedLesson?.id) return;
     let cancelled = false;
+    setJournalFailed(false);
+    if (drafts.current.has(selectedLesson.id)) {
+      setAttendanceLoading(false);
+      return;
+    }
     setAttendanceLoading(true);
     loadAttendance(selectedLesson.id, session)
       .then((rows) => {
         if (cancelled) return;
+        if (drafts.current.has(selectedLesson.id)) return;
+        const units = Object.fromEntries(rows.map(r => [r.student_id, !!r.consume_lesson]));
+        setAttendanceConsume(all => ({...all, [selectedLesson.id]: units}));
+        setOriginalUnits(all => ({...all, [selectedLesson.id]: units}));
         const mapped: Record<EntityId, AttendanceValue> = {};
         const mappedNotes: Record<EntityId, string> = {};
         rows.forEach((row) => {
@@ -2169,16 +2210,18 @@ function App() {
         setAttendanceNotes((all) => ({ ...all, [selectedLesson.id]: mappedNotes }));
       })
       .catch((error) => {
-        if (!cancelled) setWorkspaceError(error instanceof Error ? error.message : "Не вдалося завантажити відвідування");
+        if (!cancelled) {setJournalFailed(true); setWorkspaceError("Не вдалося завантажити відвідування. Оновіть журнал.");}
       })
       .finally(() => {
         if (!cancelled) setAttendanceLoading(false);
       });
     return () => { cancelled = true; };
-  }, [selectedLesson?.id, session?.accessToken, session?.organizationId]);
+  }, [selectedLesson?.id, session?.accessToken, session?.organizationId, journalReload]);
 
   const markAttendance = (studentId: EntityId, value: AttendanceValue) => {
     if (!selectedLesson) return;
+    drafts.current.add(selectedLesson.id);
+    if (value === "absent") setAttendanceConsume(all => ({...all, [selectedLesson.id]: {...all[selectedLesson.id], [studentId]: true}}));
     setAttendance((all) => ({
       ...all,
       [selectedLesson.id]: { ...(all[selectedLesson.id] ?? {}), [studentId]: value },
@@ -2187,6 +2230,7 @@ function App() {
 
   const setAttendanceNote = (studentId: EntityId, note: string) => {
     if (!selectedLesson) return;
+    drafts.current.add(selectedLesson.id);
     setAttendanceNotes((all) => ({
       ...all,
       [selectedLesson.id]: { ...(all[selectedLesson.id] ?? {}), [studentId]: note },
@@ -2195,20 +2239,15 @@ function App() {
 
   const markAllPresent = () => {
     if (!selectedLesson) return;
-    const next: Record<EntityId, AttendanceValue> = {};
-    lessonStudents.forEach((student) => { next[student.id] = "present"; });
-    setAttendance((all) => ({ ...all, [selectedLesson.id]: next }));
-    setAttendanceNotes((all) => ({ ...all, [selectedLesson.id]: {} }));
+    lessonStudents.forEach(student => {
+      if (!attendance[selectedLesson.id]?.[student.id]) markAttendance(student.id, "present");
+    });
   };
 
   const markUnmarkedAbsent = () => {
     if (!selectedLesson) return;
-    setAttendance((all) => {
-      const current = { ...(all[selectedLesson.id] ?? {}) };
-      lessonStudents.forEach((student) => {
-        if (!current[student.id]) current[student.id] = "absent";
-      });
-      return { ...all, [selectedLesson.id]: current };
+    lessonStudents.forEach(student => {
+      if (!attendance[selectedLesson.id]?.[student.id]) markAttendance(student.id, "absent");
     });
   };
 
@@ -2322,9 +2361,19 @@ function App() {
       return;
     }
     if (apiEnabled && session) {
+      const future = Date.parse(selectedLesson.startsAt) > Date.now();
+      const role = session.user.memberships.find(m => m.organization_id === session.organizationId)?.role;
+      const canOverride = role === "owner" || role === "admin";
+      if (future && !canOverride) { setWorkspaceError("Заняття ще не почалося."); return; }
+      const overLimit = lessonStudents.some(s => (control?.balances[s.id] ?? 0) <= -2 && !originalUnits[selectedLesson.id]?.[s.id] &&
+        (lessonMarks[s.id] === "present" || (lessonMarks[s.id] === "absent" && attendanceConsume[selectedLesson.id]?.[s.id])));
+      const reason = canOverride && (future || overLimit || selectedLesson.status === "completed")
+        ? window.prompt(future ? "Заняття ще не почалося. Вкажіть причину дострокового проведення" : overLimit ? "Борг перевищить два заняття. Вкажіть причину дозволу" : "Причина виправлення журналу")?.trim() : undefined;
+      if (canOverride && (future || overLimit || selectedLesson.status === "completed") && !reason) return;
       setAttendanceSaving(true);
       try {
-        await apiPut(`/lesson-sessions/${selectedLesson.id}/attendance`, {
+        const saved = await apiPut<{student_id:string; consume_lesson:boolean; pending_unit:boolean}[]>(`/lesson-sessions/${selectedLesson.id}/attendance`, {
+          override_reason: reason,
           items: lessonStudents.map((student) => ({
             student_id: student.id,
             status: lessonMarks[student.id],
@@ -2332,6 +2381,11 @@ function App() {
             consume_lesson: lessonMarks[student.id] === "absent" ? (attendanceConsume[selectedLesson.id]?.[student.id] ?? false) : null,
           })),
         }, session);
+        drafts.current.delete(selectedLesson.id);
+        const unresolved = saved.filter(r => r.pending_unit).map(r => lessonStudents.find(s => s.id === r.student_id)?.child);
+        setJournalNotice("Збережено · списано " + saved.filter(r => r.consume_lesson && !r.pending_unit).length +
+          (unresolved.length ? " · без пакета, у борг — " + unresolved.join(", ") : ""));
+        reloadJournal(x => x + 1);
         await syncWorkspace(session);
         setLessonEditing(false);
         if (nextLessonAfterSave) setSelectedLessonId(nextLessonAfterSave.id);
@@ -2521,32 +2575,6 @@ function App() {
     }
   };
 
-  const markReminderHandled = async (reminder: ApiPaymentReminder) => {
-    if (!session || reminderSavingId) return;
-    setReminderSavingId(reminder.payment_id);
-    try {
-      await recordPaymentReminder(reminder.payment_id, reminder.stage, "phone", session);
-      setPaymentReminders(await loadPaymentReminders(session));
-    } catch (error) {
-      setWorkspaceError(error instanceof Error ? error.message : "Не вдалося зафіксувати нагадування.");
-    } finally {
-      setReminderSavingId(null);
-    }
-  };
-
-  const markPaymentPaid = async (id: EntityId) => {
-    if (apiEnabled && session) {
-      try {
-        await apiPatch(`/payments/${id}/paid`, { method: "card" }, session);
-        await syncWorkspace(session);
-        return;
-      } catch {
-        return;
-      }
-    }
-    setPayments((items) => items.map((item) => item.id === id ? { ...item, status: "paid", method: "Картка" } : item));
-  };
-
   const openPaymentForm = () => {
     const nextStudentId = activeStudents.some((student) => student.id === paymentStudentId)
       ? paymentStudentId
@@ -2557,7 +2585,8 @@ function App() {
 
     setPaymentStudentId(nextStudentId);
     setPaymentPlanId(nextPlanId);
-    setPaymentDueDate((current) => current && current >= localDateInput(new Date()) ? current : defaultPaymentDueDate());
+    setPaymentDueDate("");
+    setPaymentAutoRenew(true);
     setWorkspaceError("");
     setShowPaymentForm(true);
   };
@@ -2665,6 +2694,7 @@ function App() {
   };
 
   const openPaymentAction = (payment: PaymentDemo, type: "partial" | "refund" | "adjustment") => {
+    setPaymentActionMethod("card");
     setPaymentActionId(payment.id);
     setPaymentActionType(type);
     setPaymentActionReason("");
@@ -2693,7 +2723,7 @@ function App() {
         await apiPost(`/payments/${paymentActionId}/receipts`, {
           amount_minor,
           method: paymentActionMethod,
-          note: paymentActionReason.trim() || "Часткова оплата",
+          note: paymentActionReason.trim() || "Оплата абонемента",
         }, session);
       } else if (paymentActionType === "refund") {
         await apiPost(`/payments/${paymentActionId}/refunds`, {
@@ -3455,6 +3485,15 @@ function App() {
         {apiEnabled && workspaceLoaded && !workspaceLoading && !workspaceError && workspaceRefreshing && <div className="syncStatus refreshing"><span className="syncPulse" />Оновлення даних…</div>}
         {saveToastTick > 0 && <div className="saveToast" role="status" aria-live="polite"><span>✓</span><b>Збережено</b></div>}
 
+        {canSeePayments && session && (active === "Дашборд" || active === "Оплати") && controlError &&
+          <div role="alert">{controlError} <button className="search" onClick={() => void refreshControl(session)}>Оновити</button></div>}
+        {active === "Дашборд" && canSeePayments && control && <button className="search" onClick={() => setActive("Оплати")}>
+          До контакту · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {control.review.length}
+        </button>}
+        {active === "Оплати" && session && canSeePayments && control && <BillingControl data={control} session={session}
+          refresh={() => refreshControl(session)} open={id => {setPaymentRegistryQuery(control.rows.find(r => r.student_id === id)?.name ?? ""); setPaymentRegistryOffset(0); goToStudentPayments(id);}} lesson={goToLesson}/>}
+        {active === "Відвідування" && journalNotice && <div role="status" className="panel">{journalNotice}</div>}
+        {active === "Відвідування" && journalFailed && <button className="search" onClick={() => reloadJournal(x=>x+1)}>Оновити журнал</button>}
         {active === "Дашборд" && <DashboardView
           groups={groups}
           leads={leads}
@@ -3614,17 +3653,25 @@ function App() {
           lessonStudents={lessonStudents}
           attendance={attendance}
           attendanceNotes={attendanceNotes}
-          attendanceLoading={attendanceLoading}
+          balances={control?.balances ?? {}}
+          originalUnits={originalUnits}
+          consumption={attendanceConsume}
+          onConsume={(id, checked) => {
+            if (!selectedLesson) return;
+            drafts.current.add(selectedLesson.id);
+            setAttendanceConsume(all => ({...all,[selectedLesson.id]:{...all[selectedLesson.id],[id]:checked}}));
+          }}
+          attendanceLoading={attendanceLoading || journalFailed}
           attendanceSaving={attendanceSaving}
           onPreviousDay={() => setAttendanceDayOffset((value) => value - 1)}
           onToday={() => setAttendanceDayOffset(0)}
           onNextDay={() => setAttendanceDayOffset((value) => value + 1)}
-          onSelectLesson={setSelectedLessonId}
+          onSelectLesson={id => {if (!selectedLesson || !drafts.current.has(selectedLesson.id) || window.confirm("Відмітки не збережено. Залишити чернетку та перейти?")) setSelectedLessonId(id);}}
           onCloseStudentHistory={() => { setFocusedAttendanceStudentId(null); setFocusedAttendanceGroupId(null); }}
           onOpenLesson={goToLesson}
           onBackToSchedule={() => setActive("Розклад")}
           onEditLesson={() => setLessonEditing(true)}
-          onCancelLessonEdit={() => setLessonEditing(false)}
+          onCancelLessonEdit={() => {if (selectedLesson) drafts.current.delete(selectedLesson.id); reloadJournal(x=>x+1);setLessonEditing(false);}}
           onMarkAllPresent={markAllPresent}
           onMarkUnmarkedAbsent={markUnmarkedAbsent}
           onLessonTopicChange={setLessonTopicDraft}
@@ -3673,16 +3720,12 @@ function App() {
           onSortChange={setPaymentRegistrySort}
           onPreviousPage={() => setPaymentRegistryOffset((value) => Math.max(0, value - PAYMENT_PAGE_SIZE))}
           onNextPage={() => setPaymentRegistryOffset((value) => value + PAYMENT_PAGE_SIZE)}
-          paymentReminders={paymentReminders}
-          reminderSavingId={reminderSavingId}
           focusedPaymentId={focusedPaymentId}
           canManagePlans={canManagePlans}
           showInactivePlans={showInactivePlans}
           money={money}
           formatPhone={formatUaPhone}
-          onReminderHandled={markReminderHandled}
           onOpenPaymentForm={openPaymentForm}
-          onMarkPaymentPaid={markPaymentPaid}
           onOpenPaymentAction={openPaymentAction}
           onToggleAutoRenew={toggleAutoRenew}
           onOpenPlanChange={openPlanChange}
@@ -4013,7 +4056,7 @@ function App() {
         paymentAutoRenew={paymentAutoRenew}
         paymentSaving={paymentSaving}
         onClosePaymentForm={() => setShowPaymentForm(false)}
-        onPaymentStudentChange={setPaymentStudentId}
+        onPaymentStudentChange={id => {setPaymentStudentId(id); setPaymentDueDate("");}}
         onPaymentPlanChange={setPaymentPlanId}
         onPaymentDueDateChange={setPaymentDueDate}
         onPaymentAutoRenewChange={setPaymentAutoRenew}

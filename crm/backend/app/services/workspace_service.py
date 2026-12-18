@@ -651,8 +651,18 @@ def paginate_student_overview(
 
         # Load subscriptions and charges together to keep the page query count
         # bounded even when students have no billing history.
+        from app.models.hardening_extensions import AttendanceDecision
+        from app.models.hardening import IndividualAttendance, IndividualSubscriptionUsage
+        unresolved = select(func.count()).select_from(AttendanceDecision).join(
+            LessonSession, LessonSession.id == AttendanceDecision.session_id
+        ).where(AttendanceDecision.organization_id == org_id, AttendanceDecision.student_id == Student.id,
+                AttendanceDecision.pending_unit.is_(True), LessonSession.status == LessonStatus.COMPLETED
+        ).correlate(Student).scalar_subquery()
+        unresolved = unresolved + select(func.count()).select_from(IndividualAttendance).where(
+            IndividualAttendance.organization_id == org_id, IndividualAttendance.student_id == Student.id,
+            IndividualAttendance.pending_unit.is_(True)).correlate(Student).scalar_subquery()
         billing_rows = db.execute(
-            select(StudentSubscription, Payment)
+            select(StudentSubscription, Payment, Student.id, unresolved)
             .select_from(Student)
             .outerjoin(StudentSubscription, and_(
                 StudentSubscription.organization_id == org_id,
@@ -676,7 +686,7 @@ def paginate_student_overview(
         subscriptions: list[StudentSubscription] = []
         subscriptions_by_student: dict[UUID, list[StudentSubscription]] = {}
         seen_subscriptions: set[UUID] = set()
-        for subscription, _payment in billing_rows:
+        for subscription, _payment, _, _ in billing_rows:
             if subscription is None or subscription.id in seen_subscriptions:
                 continue
             seen_subscriptions.add(subscription.id)
@@ -695,12 +705,16 @@ def paginate_student_overview(
                 .group_by(SubscriptionUsage.subscription_id)
             ).all()
             usage_by_subscription = {subscription_id: int(units or 0) for subscription_id, units in usage_rows}
+            for pid, count in db.execute(select(IndividualSubscriptionUsage.subscription_id, func.sum(IndividualSubscriptionUsage.units))
+                    .where(IndividualSubscriptionUsage.organization_id == org_id, IndividualSubscriptionUsage.subscription_id.in_(subscription_ids))
+                    .group_by(IndividualSubscriptionUsage.subscription_id)):
+                usage_by_subscription[pid] = usage_by_subscription.get(pid, 0) + count
 
         payment_rows: list[Payment] = []
         payments_by_student: dict[UUID, list[Payment]] = {}
         payments_by_subscription: dict[UUID, list[Payment]] = {}
         seen_payments: set[UUID] = set()
-        for _subscription, payment in billing_rows:
+        for _subscription, payment, _, _ in billing_rows:
             if payment is None or payment.id in seen_payments:
                 continue
             seen_payments.add(payment.id)
@@ -746,6 +760,8 @@ def paginate_student_overview(
                 "balance": max(0, adjusted - net_paid),
             }
 
+        from app.services.lesson_control import paid_units
+        pending_visits = {sid: count for _, _, sid, count in billing_rows}
         for item in items:
             student_id = item["student_id"]
             student_subscriptions = subscriptions_by_student.get(student_id, [])
@@ -813,13 +829,11 @@ def paginate_student_overview(
                 unit_price_for_period = subscription.lesson_unit_price_minor
                 if unit_price_for_period is None:
                     unit_price_for_period = int(round(max(0, subscription.price_minor - subscription.discount_minor) / included_for_period))
-                paid_for_period = min(
-                    included_for_period,
-                    net_paid_for_period // unit_price_for_period,
-                ) if unit_price_for_period and unit_price_for_period > 0 else 0
+                paid_for_period = paid_units(included_for_period, net_paid_for_period, adjusted_for_period)
                 total_paid_lessons += paid_for_period
                 total_used_lessons += used_for_period
-                total_remaining_lessons += max(0, paid_for_period - used_for_period)
+            total_used_lessons += pending_visits.get(student_id, 0)
+            total_remaining_lessons = total_paid_lessons - total_used_lessons
 
             # Ask for the next payment only when exactly one paid lesson remains.
             # The due date is the next scheduled lesson, not the subscription's
@@ -851,9 +865,9 @@ def paginate_student_overview(
                     "subscription_ends_on": None,
                     "subscription_status": None,
                     "previous_period": None,
-                    "total_paid_lessons": None,
-                    "total_used_lessons": None,
-                    "total_remaining_lessons": None,
+                    "total_paid_lessons": total_paid_lessons,
+                    "total_used_lessons": total_used_lessons,
+                    "total_remaining_lessons": total_remaining_lessons,
                     "next_due_date": next_due_date,
                 }
                 continue
@@ -871,7 +885,7 @@ def paginate_student_overview(
                     finance = financials_by_payment[charge.id]
                     adjusted_amount = finance["adjusted"]
                     net_paid = finance["net_paid"]
-                    paid_lessons = min(included, net_paid // unit_price)
+                    paid_lessons = paid_units(included, net_paid, adjusted_amount)
 
             item["billing"] = {
                 "paid_lessons": paid_lessons,

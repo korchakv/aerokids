@@ -159,6 +159,7 @@ class IndividualLessonSession(Base):
 
 
 class IndividualAttendance(Base):
+    pending_unit: Mapped[bool | None] = mapped_column(nullable=True)
     __tablename__ = "individual_attendance"
     __table_args__ = (UniqueConstraint("session_id", name="uq_individual_attendance_session"),)
 

@@ -38,16 +38,12 @@ type PaymentsViewProps = {
   onSortChange: (value: "newest" | "due" | "student") => void;
   onPreviousPage: () => void;
   onNextPage: () => void;
-  paymentReminders: ApiPaymentReminder[];
-  reminderSavingId: EntityId | null;
   focusedPaymentId: EntityId | null;
   canManagePlans: boolean;
   showInactivePlans: boolean;
   money: (value: number) => string;
   formatPhone: (value: string) => string;
-  onReminderHandled: (reminder: ApiPaymentReminder) => void;
   onOpenPaymentForm: () => void;
-  onMarkPaymentPaid: (paymentId: EntityId) => void;
   onOpenPaymentAction: (payment: PaymentDemo, type: "partial" | "refund" | "adjustment") => void;
   onToggleAutoRenew: (subscriptionId: EntityId, next: boolean) => void;
   onOpenPlanChange: (subscriptionId: EntityId) => void;
@@ -82,16 +78,12 @@ export function PaymentsView({
   onSortChange,
   onPreviousPage,
   onNextPage,
-  paymentReminders,
-  reminderSavingId,
   focusedPaymentId,
   canManagePlans,
   showInactivePlans,
   money,
   formatPhone,
-  onReminderHandled,
   onOpenPaymentForm,
-  onMarkPaymentPaid,
   onOpenPaymentAction,
   onToggleAutoRenew,
   onOpenPlanChange,
@@ -160,17 +152,6 @@ export function PaymentsView({
         <article><span>Прострочено</span><strong>{money(paymentTotals.overdue)}</strong><small>{paymentCounts.overdue} боргів</small></article>
       </section>
 
-      {paymentReminders.length > 0 && <article className="panel reminderPanel">
-        <div className="panelHead"><div><p className="eyebrow">Контроль оплат</p><h2>Потрібно нагадати</h2></div><span className="counter">{paymentReminders.length}</span></div>
-        <p className="reminderIntro">CRM показує лише актуальний етап нагадування. Після фіксації дзвінка цей етап зникає і не дублюється; наступне нагадування з’явиться лише на наступному етапі прострочення.</p>
-        <div className="reminderList">{paymentReminders.map((reminder) => <div className="reminderRow" key={reminder.payment_id + reminder.stage}>
-          <div><b>{reminder.student_name}</b><small>{reminder.contact_name ?? "Контакт не вказано"}{reminder.contact_phone ? " · " + reminder.contact_phone : ""}</small></div>
-          <span><b>{money(reminder.amount_minor / 100)}</b><small>{reminder.stage === "lessons_exhausted" ? "Усі заняття використано" : "до " + new Date(reminder.due_date + "T00:00:00").toLocaleDateString("uk-UA")}</small></span>
-          <span className={"reminderStage " + (reminder.days_from_due > 0 ? "overdue" : "upcoming")}>{reminder.label}</span>
-          <div className="reminderActions">{reminder.contact_phone && <a className="link" href={"tel:" + reminder.contact_phone.replace(/\s/g, "")}>Подзвонити</a>}<button className="search" disabled={reminderSavingId === reminder.payment_id} onClick={() => onReminderHandled(reminder)}>{reminderSavingId === reminder.payment_id ? "Зберігаємо…" : "Дзвінок зроблено"}</button></div>
-        </div>)}</div>
-      </article>}
-
       <article className="panel paymentsPanel">
         <div className="panelHead"><div><p className="eyebrow">Фінанси</p><h2>Оплати учнів</h2></div><button className="primary" onClick={onOpenPaymentForm}>+ Нарахування</button></div>
         <div className="paymentRegistryControls">
@@ -215,7 +196,7 @@ export function PaymentsView({
                 ? primaryUnspentPayments
                 : [group.items.find((payment) => payment.status !== "cancelled") ?? group.items[0]].filter((payment): payment is PaymentDemo => Boolean(payment));
             return <div className="paymentStudentGroup" key={group.studentId}>
-              {totalRemainingLessons > 0 && <div className="paymentStudentBalance"><b>Загальний залишок занять: {totalRemainingLessons}</b></div>}
+              {totalRemainingLessons !== 0 && <div className="paymentStudentBalance"><b>{totalRemainingLessons < 0 ? "Борг за заняття" : "Загальний залишок занять"} · {Math.abs(totalRemainingLessons)}</b></div>}
               {visiblePayments.map((payment) => {
             const student = leads.find((lead) => lead.id === payment.studentId);
             const plan = plans.find((item) => item.id === payment.planId);
@@ -234,11 +215,10 @@ export function PaymentsView({
               <span className="paymentIdentity"><b>{studentName}</b><small>Дитина{studentPhone ? " · " + formatPhone(studentPhone) : ""}</small><small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription?.status === "expired" && (subscription.remaining_lessons ?? 0) > 0 && <small className="paymentHistoryMeta">Невикористані заняття збережені</small>}</span>
               <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); const remaining = subscription.remaining_lessons ?? (included !== null ? Math.max(0, included - subscription.used_lessons) : null); return included !== null ? <small className="paymentLessonUsage">Відвідано: {subscription.used_lessons} · Залишилось: {remaining ?? "—"} із {included}</small> : null; })()}</span>
               <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
-              <span>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
+              <span>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : payment.balanceAmount > 0 && payment.dueDate ? new Date(payment.dueDate+"T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
               <span className={"paymentStatus " + effectivePaymentStatus}>{statusLabel}</span>
               <span className="paymentActions">
-                {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link payAction" onClick={() => onMarkPaymentPaid(payment.id)}>Сплатити повністю</button>}
-                {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "partial")}>Часткова</button>}
+                {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "partial")}>Прийняти оплату</button>}
                 {payment.paidAmount - payment.refundedAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "refund")}>Повернення</button>}
                 {payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "adjustment")}>Коригувати</button>}
                 {subscription && subscription.status !== "cancelled" && <button className="link" onClick={() => onToggleAutoRenew(subscription.id, !subscription.auto_renew)}>{subscription.auto_renew ? "Вимкнути авто" : "Увімкнути авто"}</button>}

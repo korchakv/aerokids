@@ -14,6 +14,8 @@ router = APIRouter()
 
 
 class IndividualAttendanceCreate(BaseModel):
+    override_reason: str | None = Field(None, max_length=300)
+    consume_lesson: bool | None = None
     status: AttendanceStatus
     note: str | None = Field(default=None, max_length=300)
 
@@ -46,6 +48,7 @@ def save_group_attendance(
         data.items,
         access.user_id,
         access.role,
+        data.override_reason,
     )
 
 
@@ -77,5 +80,5 @@ def save_individual_attendance(
         session_id,
         data.status,
         data.note,
-        access.user_id,
+        access.user_id, access.role, data.override_reason, data.consume_lesson,
     )

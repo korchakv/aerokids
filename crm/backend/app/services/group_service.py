@@ -387,6 +387,8 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
         StaffRole.MANAGER,
         StaffRole.ACCOUNTANT,
     }
+    from app.services.lesson_control import paid_units
+    pending_visits = {}
     payments_by_student: dict[UUID, list[Payment]] = {student_id: [] for student_id in student_ids}
     subscriptions_by_student: dict[UUID, list[StudentSubscription]] = {student_id: [] for student_id in student_ids}
     plans_by_id: dict[UUID, SubscriptionPlan] = {}
@@ -469,23 +471,25 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             }
 
         subscription_ids = {item.id for items in subscriptions_by_student.values() for item in items}
-        if subscription_ids:
-            usage_rows = db.execute(
-                select(
-                    SubscriptionUsage.subscription_id,
-                    func.coalesce(func.sum(SubscriptionUsage.units), 0),
-                )
-                .where(
-                    SubscriptionUsage.organization_id == org_id,
-                    SubscriptionUsage.subscription_id.in_(subscription_ids),
-                )
-                .group_by(SubscriptionUsage.subscription_id)
-            ).all()
-            usage_by_subscription = {
-                subscription_id: int(units or 0)
-                for subscription_id, units in usage_rows
-            }
-
+        from sqlalchemy import literal, union_all
+        from app.models.hardening import IndividualSubscriptionUsage, IndividualAttendance
+        from app.models.hardening_extensions import AttendanceDecision
+        parts = [
+            select(literal("used"), model.subscription_id, func.sum(model.units))
+            .where(model.organization_id == org_id, model.subscription_id.in_(subscription_ids))
+            .group_by(model.subscription_id)
+            for model in (SubscriptionUsage, IndividualSubscriptionUsage)
+        ]
+        for model in (AttendanceDecision, IndividualAttendance):
+            statement = select(literal("pending"), model.student_id, func.count()).select_from(model).where(
+                model.organization_id == org_id, model.student_id.in_(student_ids), model.pending_unit.is_(True))
+            if model is AttendanceDecision:
+                statement = statement.join(LessonSession, LessonSession.id == model.session_id).where(
+                    LessonSession.status == LessonStatus.COMPLETED)
+            parts.append(statement.group_by(model.student_id))
+        for kind, key, count in db.execute(union_all(*parts)):
+            target = usage_by_subscription if kind == "used" else pending_visits
+            target[key] = target.get(key, 0) + int(count)
     next_session_by_student = {}
     if finance_visible:
         next_session_rows = db.execute(
@@ -555,11 +559,12 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                     item for item in payment_rows if item.subscription_id == subscription.id
                 ]
                 net_paid = sum(max(0, item.paid_minor - item.refunded_minor) for item in linked_payments)
-                paid_lessons = min(included, net_paid // unit_price) if unit_price and unit_price > 0 else 0
+                paid_lessons = paid_units(included, net_paid, sum(p.adjusted_amount_minor for p in linked_payments if p.status != PaymentStatus.CANCELLED))
                 used_for_subscription = usage_by_subscription.get(subscription.id, 0)
                 total_paid_lessons += paid_lessons
                 total_used_lessons += used_for_subscription
-                total_remaining_lessons += max(0, paid_lessons - used_for_subscription)
+            total_used_lessons += pending_visits.get(student.id, 0)
+            total_remaining_lessons = total_paid_lessons - total_used_lessons
 
             next_due_date = None
             if total_remaining_lessons == 1:
