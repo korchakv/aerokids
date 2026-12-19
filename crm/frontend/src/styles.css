@@ -3712,3 +3712,112 @@ html[data-theme="light"] .noShowCard .inlineEditLink{color:#922b39}
 .contactEntry .link {font-size:inherit}
 .contactEntry summary,.contactPanel summary {cursor:pointer}
 @media(max-width:800px){.contactEntry{grid-template-columns:1fr}.contactEntry form{align-items:flex-start;flex-direction:column}}
+
+/* Choose the payment layout using the width left for the registry. */
+.paymentsPanel {
+  container-type: inline-size;
+}
+
+.paymentMobileLabel {
+  display: none;
+}
+
+@container (max-width: 860px) {
+  .paymentRegistryControls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .paymentRegistryControls .registrySearch {
+    grid-column: 1 / -1;
+  }
+
+  .paymentTable .paymentHead {
+    display: none;
+  }
+
+  .paymentTable .paymentRow {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 12px;
+    align-items: start;
+  }
+
+  .paymentIdentity,
+  .paymentPlanCell,
+  .paymentRow .paymentActions {
+    grid-column: 1 / -1;
+  }
+
+  .paymentDueCell {
+    display: grid;
+    gap: 2px;
+  }
+
+  .paymentMobileLabel {
+    display: block;
+  }
+
+  .paymentRow .paymentStatus {
+    justify-self: start;
+  }
+
+  .paymentRow .paymentActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .paymentRow .paymentActions button {
+    min-height: 44px;
+    text-align: left;
+  }
+}
+
+.studentsGroupedLayout .registryToolbar {
+  margin-bottom: 14px;
+}
+
+#attendance-details {
+  scroll-margin-top: 80px;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .lessonProtocolTable .lessonProtocolHead {
+    display: none;
+  }
+
+  .lessonProtocolTable .lessonProtocolRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+    gap: 6px 12px;
+  }
+
+  .lessonProtocolRow .protocolNote {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 650px) {
+  .attendanceTable .attendanceButtons {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .attendanceButtons button {
+    min-height: 44px;
+  }
+
+  .attendanceButtons button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .groupsPrimary .groupsHeadActions {
+    width: 100%;
+  }
+
+  .groupsHeadActions .registrySearch {
+    flex: 1 1 100%;
+  }
+}

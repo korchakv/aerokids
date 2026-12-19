@@ -100,7 +100,7 @@ export function StudentsView(props: StudentsViewProps) {
   };
   return <section className="studentsLayout studentsGroupedLayout" data-testid="students-workspace">
     <article className="panel studentsPanel">
-      <div className="panelHead"><div><p className="eyebrow">База учнів</p><h2>Учні · {totalStudents}</h2><small className="studentGroupedIntro">Учні згруповані за групами. Додаткові дані — у розгортанні картки.</small></div>
+      <div className="panelHead"><h2>Учні · {totalStudents}</h2></div>
         <div className="registryToolbar"><label className="registrySearch"><span>Пошук</span><input value={query} onChange={e=>onQueryChange(e.target.value)} placeholder="Ім’я або телефон"/></label>
           <div className="filters">
             <button className={"chip "+(studentFilter==="all"?"active":"")} onClick={()=>onFilterChange("all")}>Усі</button>
@@ -109,7 +109,6 @@ export function StudentsView(props: StudentsViewProps) {
             <button className={"chip "+(studentFilter==="archived"?"active":"")} onClick={()=>onFilterChange("archived")}>Архів</button>
           </div>
         </div>
-      </div>
       {error&&<div className="registryError" role="alert">{error}</div>}
       <div className={loading?"registryLoading":""}>
         {loading&&students.length===0&&<div className="emptyState">Завантаження учнів…</div>}

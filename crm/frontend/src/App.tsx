@@ -3666,7 +3666,12 @@ function App() {
           onPreviousDay={() => setAttendanceDayOffset((value) => value - 1)}
           onToday={() => setAttendanceDayOffset(0)}
           onNextDay={() => setAttendanceDayOffset((value) => value + 1)}
-          onSelectLesson={id => {if (!selectedLesson || !drafts.current.has(selectedLesson.id) || window.confirm("Відмітки не збережено. Залишити чернетку та перейти?")) setSelectedLessonId(id);}}
+          onSelectLesson={(id) => {
+            if (selectedLesson && selectedLesson.id !== id && drafts.current.has(selectedLesson.id)
+                && !window.confirm("Відмітки не збережено. Залишити чернетку та перейти?")) return false;
+            setSelectedLessonId(id);
+            return true;
+          }}
           onCloseStudentHistory={() => { setFocusedAttendanceStudentId(null); setFocusedAttendanceGroupId(null); }}
           onOpenLesson={goToLesson}
           onBackToSchedule={() => setActive("Розклад")}

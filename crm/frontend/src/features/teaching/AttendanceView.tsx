@@ -48,7 +48,7 @@ type AttendanceViewProps = {
   onPreviousDay: () => void;
   onToday: () => void;
   onNextDay: () => void;
-  onSelectLesson: (lessonId: EntityId) => void;
+  onSelectLesson: (lessonId: EntityId) => boolean;
   onCloseStudentHistory: () => void;
   onOpenLesson: (lessonId: EntityId) => void;
   onBackToSchedule: () => void;
@@ -151,7 +151,11 @@ export function AttendanceView({
                 : nearest
                   ? "Найближче заняття"
                   : "Заплановано";
-          return <button className={"lessonRow attendanceDailyRow " + rowState + " " + (lesson.id === selectedLessonId ? "active" : "")} key={lesson.id} onClick={() => onSelectLesson(lesson.id)}>
+          return <button className={"lessonRow attendanceDailyRow " + rowState + " " + (lesson.id === selectedLessonId ? "active" : "")} key={lesson.id} onClick={() => {
+            if (onSelectLesson(lesson.id) && window.matchMedia("(max-width: 960px)").matches) {
+              document.getElementById("attendance-details")?.focus();
+            }
+          }}>
             <time>
               <strong>{new Date(lesson.startsAt).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</strong>
               <small>до {endTime}</small>
@@ -165,7 +169,7 @@ export function AttendanceView({
       {completedAttendanceLessons.length > 0 && pendingAttendanceLessons.length > 0 && <div className="attendanceCompletedHint">Відмічені заняття автоматично переходять униз списку.</div>}
     </article>
 
-    <article className="panel attendancePanel">
+    <article className="panel attendancePanel" id="attendance-details" tabIndex={-1} aria-label="Журнал заняття">
       {lessonSaveNotice && <div className="lessonSaveNotice">✓ Збережено</div>}
       {focusedAttendanceStudentId ? <div className="studentAttendanceOverview">
         <div className="studentAttendanceHero">
