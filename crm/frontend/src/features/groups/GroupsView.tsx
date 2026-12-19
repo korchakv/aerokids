@@ -96,9 +96,7 @@ export function GroupsView({
     <article className="panel groupsPrimary">
       <div className="panelHead groupsPrimaryHead">
         <div>
-          <p className="eyebrow">Основне</p>
           <h2>Активні групи</h2>
-          <p className="sectionLead">Відкрийте групу, щоб побачити учасників, відвідування, пропуски, оплати та історію.</p>
         </div>
         <div className="groupsHeadActions">
           <label className="registrySearch"><span>Пошук</span><input value={groupQuery} onChange={(e) => onGroupQueryChange(e.target.value)} placeholder="Група, локація або викладач" /></label>
@@ -145,7 +143,6 @@ export function GroupsView({
         <div>
           <p className="eyebrow">Формування нових груп</p>
           <h2>Очікують групу <span>{waiting.length}</span></h2>
-          <p>Допоміжний список кандидатів. Використовуйте його, коли потрібно сформувати нову групу або дозаповнити існуючу.</p>
         </div>
       </div>
 
