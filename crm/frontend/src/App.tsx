@@ -294,7 +294,7 @@ function App() {
   const [locations, setLocations] = useState<LocationDemo[]>([
     { id: "1", name: "Основна локація", address: "Івано-Франківськ", isActive: true },
   ]);
-  const [staff, setStaff] = useState<StaffDemo[]>([
+  const [staff, setStaff] = useState<StaffDemo[]>(apiEnabled ? [] : [
     { id: "1", fullName: "Іван Викладач", role: "Викладач", canTeach: true, email: "ivan@aerokids.example", phone: "+380 67 111 22 33", locationIds: ["1"], groupIds: ["1"], isActive: true },
     { id: "2", fullName: "Адміністратор AeroKids", role: "Адміністратор", canTeach: true, email: "admin@aerokids.example", phone: "+380 67 444 55 66", locationIds: ["1"], groupIds: [], isActive: true },
   ]);
