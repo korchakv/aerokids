@@ -96,13 +96,10 @@ html[data-theme="light"] .kanbanNextAction { border-radius: 7px; }
   html[data-theme="light"] .shell { grid-template-columns: 168px minmax(0, 1fr); }
   html[data-theme="light"] .appSidebar { padding-inline: 10px; }
   html[data-theme="light"] .leadKanban {
-    grid-template-columns: repeat(6, minmax(218px, 1fr)) !important;
-    overflow-x: auto !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     gap: 10px !important;
     padding-bottom: 10px;
-    scroll-snap-type: x proximity;
   }
-  html[data-theme="light"] .leadKanban > .kanbanColumn { scroll-snap-align: start; }
 }
 
 html[data-theme="light"] .shell .appSidebar .appNav button,
