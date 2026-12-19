@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./workspace-theme.css";
 
 const apiUrl = (import.meta.env.VITE_API_URL ?? "").trim();
 const explicitDemoMode = import.meta.env.VITE_DEMO_MODE === "true";
