@@ -159,3 +159,22 @@ def test_transfer_keeps_remaining_units(client):
     s.group = new["id"]
     assert not s.mark(s.lesson(3))["pending_unit"]
     assert s.balance() == 6
+
+
+def test_invoice_follow_up_survives_reminder_stage_suppression(client):
+    school = School(client)
+    today = date.fromisoformat(school.get()["today"])
+    invoice = school.post("/payments", student_id=school.sid, amount_minor=250000, due_date=str(today))
+    task = school.get()["rows"][0]["task"]
+    follow_on = str(today + timedelta(days=2))
+    school.post("/billing/contact", student_id=school.sid, task=task, outcome="promise", follow_on=follow_on)
+    school.post(f"/payments/{invoice['id']}/reminders", stage="due_today")
+
+    assert school.get("/payment-reminders") == []
+    row = school.get()["rows"][0]
+    assert row["invoices"][0]["id"] == invoice["id"]
+    assert row["follow"] == follow_on
+    assert row["waiting"]
+
+    school.pay(invoice["id"])
+    assert school.get()["rows"] == []

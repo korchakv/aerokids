@@ -1,5 +1,6 @@
 """Keep monetary settlement separate from the number of billable visits."""
 from collections import defaultdict
+from uuid import UUID
 from sqlalchemy import select, func, case
 from app.models.hardening import IndividualSubscriptionUsage, IndividualLessonSession, IndividualAttendance
 from app.models.core import (
@@ -154,19 +155,17 @@ def control(db, org):
             .order_by(BillingContact.created_at.desc())):
         history[event.student_id].append(dict(task=event.task, outcome=event.outcome, follow_on=event.follow_on,
             created_at=event.created_at))
-    open_ids = set(db.scalars(select(Payment.id).where(Payment.organization_id == org,
-        Payment.status == PaymentStatus.PENDING)))
+    open_payments = dict(db.execute(select(Payment.id, Payment.student_id).where(
+        Payment.organization_id == org, Payment.status == PaymentStatus.PENDING)).all())
     rows = []
-    for sid in sorted(set(amounts) | set(invoices), key=str):
-        student = students.get(sid) or crm.scoped_get(db, Student, org, sid)
+    for sid in sorted(set(amounts) | set(invoices) | set(history), key=str):
         balance = amounts.get(sid)
         actionable = balance is not None and balance <= 2 and (sid in packs or sid in pending)
         events = history[sid]
         latest = events[0] if events else None
         if latest and latest["follow_on"] and latest["task"].startswith("invoice/"):
-            from uuid import UUID
             pid = UUID(latest["task"].split("/")[1])
-            if pid in open_ids and not any(i["payment_id"] == pid for i in invoices[sid]):
+            if open_payments.get(pid) == sid and not any(i["payment_id"] == pid for i in invoices[sid]):
                 payment = crm.scoped_get(db, Payment, org, pid)
                 money = crm.payment_financials(db, org, payment)
                 if money["balance_minor"] > 0:
@@ -174,6 +173,7 @@ def control(db, org):
                         due_date=payment.due_date, amount_minor=money["balance_minor"]))
         if not actionable and not invoices[sid]:
             continue
+        student = students.get(sid) or crm.scoped_get(db, Student, org, sid)
         contact = crm._primary_contact_for_student(db, org, sid)
         if invoices[sid]:
             first = invoices[sid][0]
