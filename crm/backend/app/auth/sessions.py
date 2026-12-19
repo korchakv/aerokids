@@ -14,7 +14,7 @@ from app.auth.service import auth_user_info, authenticate_user, get_user
 from app.core.security import create_access_token, credential_fingerprint
 from app.models.core import AuthSession, User
 
-REMEMBER_IDLE = timedelta(days=30)
+REMEMBER_IDLE = timedelta(days=90)
 
 
 def _digest(token: str) -> str:
