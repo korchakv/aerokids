@@ -276,6 +276,22 @@ test("owner can open modular schedule workspace", async ({ page }) => {
 
 test("group creation can omit schedule or set several different slots", async ({ page }) => {
   await login(page);
+  const location = await page.evaluate(async (name) => {
+    const key = "school-crm-session";
+    const session = JSON.parse(sessionStorage.getItem(key) ?? localStorage.getItem(key) ?? "null");
+    const result = await fetch("/api/locations", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.accessToken}`,
+        "X-Organization-Id": session.organizationId,
+      },
+      body: JSON.stringify({ name }),
+    });
+    return { status: result.status, data: await result.json() };
+  }, `Schedule room ${randomUUID()}`);
+  expect(location.status).toBe(201);
+  await page.reload();
   await page.getByText("Групи", { exact: true }).first().click();
   await expect(page.getByTestId("groups-workspace")).toBeVisible();
   await page.getByRole("button", { name: "+ Нова група" }).click();
@@ -298,7 +314,7 @@ test("group creation can omit schedule or set several different slots", async ({
 
   await page.getByRole("button", { name: "+ Нова група" }).click();
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel(/Локація/).selectOption("");
+  await dialog.getByLabel(/Локація/).selectOption(location.data.id);
   await scheduleButton.click();
   const rows = dialog.locator(".slotRow");
   await expect(rows).toHaveCount(1);

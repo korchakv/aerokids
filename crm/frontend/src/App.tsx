@@ -117,7 +117,7 @@ function App() {
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     const saved = window.localStorage.getItem("aerokids-crm-theme");
     if (saved === "dark" || saved === "light") return saved;
-    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    return "light";
   });
   const [uiScale, setUiScale] = useState<UiScale>(() => {
     const saved = Number(window.localStorage.getItem("aerokids-crm-ui-scale"));
@@ -3517,7 +3517,7 @@ function App() {
 
         {active === "Заявки" && <section className="panel leadsPage">
           <div className="panelHead leadsHead">
-            <div className="leadsTitleBlock"><p className="eyebrow">Робота із заявками</p><h2>Від звернення до зарахування</h2><span>Перетягуйте картки між етапами. Для етапів із додатковими даними CRM одразу відкриє потрібну дію.</span></div>
+            <div className="leadsTitleBlock"><h2>Етапи зарахування</h2></div>
             <div className="leadControls">
               <label className="leadSort">Джерело<select value={leadSourceFilter} onChange={(e) => setLeadSourceFilter(e.target.value)}>
                 <option value="all">Усі джерела</option>
@@ -3533,7 +3533,6 @@ function App() {
           <div className="kanbanSummary kanbanSummarySimple">
             <div className="kanbanSummaryStat"><span>Активні заявки</span><strong>{leadActiveCount}</strong></div>
             <div className="kanbanSummaryStat attention"><span>Потребують дії</span><strong>{leadActionCount}</strong></div>
-            <span className="kanbanHint">Картки впорядковуються всередині кожного етапу. Відкладені заявки з’являться знову у вибрану дату.</span>
           </div>
           <details className="mobileLeadTools">
             <summary><UiIcon name="settings" size={16} /><span>Фільтри</span>{(leadSourceFilter !== "all" || leadSort !== "priority") && <i>●</i>}</summary>
