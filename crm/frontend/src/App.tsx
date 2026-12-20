@@ -571,11 +571,9 @@ function App() {
       if (activeOpsLocations.length === 1) {
         setTrialLocationId(activeOpsLocations[0].id);
         setTrialLocation(activeOpsLocations[0].name);
-        setGroupLocationId((current) => current || activeOpsLocations[0].id);
         setPreferenceLocationId((current) => current || activeOpsLocations[0].id);
       } else {
         if (!trialLocationId && activeOpsLocations[0]) setTrialLocationId(activeOpsLocations[0].id);
-        if (!groupLocationId && activeOpsLocations[0]) setGroupLocationId(activeOpsLocations[0].id);
       }
       applyTeaching(teaching, setLessons, setGroups);
       setOverviewReport(report);
