@@ -567,7 +567,7 @@ def reconcile_group_future_sessions(
             continue
         if slot is not None and not has_attendance:
             conflict = resource_conflict_reason(
-                db, org_id, session.starts_at, slot.duration_minutes, group.location_id, room_id, staff_id,
+                db, org_id, local, slot.duration_minutes, group.location_id, room_id, staff_id,
                 group_id=group.id, exclude_session_id=session.id,
             )
             if conflict:
