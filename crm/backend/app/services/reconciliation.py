@@ -107,7 +107,7 @@ def _create_group_renewal(
     if student.student_status != StudentStatus.ACTIVE:
         return
     organization = crm.require_organization(db, org_id)
-    not_before = hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1)
+    not_before = hardening.group_lesson_date(db, org_id, session) + timedelta(days=1)
     group_id = subscription.group_id or session.group_id
     deadline = weekly_attendance.first_group_lesson_date(
         db, org_id, group_id, subscription.student_id, not_before,
@@ -179,7 +179,7 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
     if finalization is not None:
         return
 
-    lesson_date = hardening._local_date(db, org_id, session.starts_at)
+    lesson_date = hardening.group_lesson_date(db, org_id, session)
     roster = hardening.lesson_roster_ids(db, org_id, session)
     marks = list(db.scalars(select(Attendance).where(
         Attendance.organization_id == org_id,
@@ -222,7 +222,7 @@ def allocate(db, org, lesson, mark, actor):
         d = _upsert_decision(db, org, lesson.id, mark.student_id, None, actor)
     d.pending_unit = False
     eligible = hardening._eligible_subscription(db, org, mark.student_id,
-        hardening._local_date(db, org, lesson.starts_at), lesson.group_id)
+        hardening.group_lesson_date(db, org, lesson), lesson.group_id)
     if not eligible:
         d.pending_unit = mark.status == AttendanceStatus.PRESENT or (
             mark.status == AttendanceStatus.ABSENT and d.consume_lesson is True)
@@ -265,7 +265,7 @@ def reverse_unit(db, org, lesson, mark, actor):
         moved = crm.scoped_get(db, LessonSession, org, later.session_id)
         payment.due_date = weekly_attendance.first_group_lesson_date(
             db, org, child.group_id or moved.group_id, child.student_id,
-            hardening._local_date(db, org, moved.starts_at) + timedelta(days=1),
+            hardening.group_lesson_date(db, org, moved) + timedelta(days=1),
         )
         db.flush()
         return
@@ -310,7 +310,7 @@ def save_group_attendance(
     if actor_user_id and start > datetime.now(timezone.utc) and not (privileged and (override_reason or "").strip()):
         raise HTTPException(409, "Майбутнє заняття потребує підтвердження адміністратора та причини")
     submitted_ids = {item.student_id for item in items}
-    lesson_date = hardening._local_date(db, org_id, session.starts_at)
+    lesson_date = hardening.group_lesson_date(db, org_id, session)
     # Finalization also bills marks saved in earlier batches.
     billing_ids = submitted_ids if existing_finalization else (
         submitted_ids | hardening.historical_roster_ids(db, org_id, session.group_id, lesson_date)

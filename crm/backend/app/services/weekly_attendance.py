@@ -34,9 +34,13 @@ def rule_on(history: list[EnrollmentWeeklySchedule], day: date) -> EnrollmentWee
     return next((rule for rule in history if rule.effective_on <= day), None)
 
 
+def group_start_utc(starts_at: datetime) -> datetime:
+    # Group sessions are persisted in UTC. SQLite returns a naive timestamp.
+    return starts_at.astimezone(timezone.utc) if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
+
+
 def lesson_local_start(starts_at: datetime, zone: ZoneInfo) -> datetime:
-    # Recurring group sessions are persisted in UTC, including on SQLite.
-    return (starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)).astimezone(zone)
+    return group_start_utc(starts_at).astimezone(zone)
 
 
 def is_expected(history: list[EnrollmentWeeklySchedule], start: datetime) -> bool:
