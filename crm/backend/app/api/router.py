@@ -9,13 +9,13 @@ from sqlalchemy.orm import Session
 from app.api.deps import OrgAccess, get_current_user, get_db, get_org_access, get_org_id, require_org_access_roles, require_org_roles
 from app.models.core import Organization, PaymentStatus, StaffRole, User
 from app.schemas import AttendanceBulkUpdate, AttendanceRead, AuditEventRead, ContactCreate, ContactRead, EnrollmentCreate, EnrollmentRead, GroupCreate, GroupDetail, GroupFormationCreate, GroupFormationResult, GroupMatchPreviewRequest, GroupMatchPreviewResponse, GroupOverviewItem, GroupRead, GroupRosterStudent, GroupScheduleCreate, GroupScheduleBatchCreate, GroupUpdate, GroupScheduleRead, IntakeCreate, IntakeDuplicateCheck, IntakeDuplicateResult, IntakeResult, LeadDeferUpdate, LeadDetailsUpdate, LeadListItem, LeadOutcomeUpdate, LessonSessionCreate, LessonSessionRead, LessonSessionUpdate, LocationCreate, LocationRead, LocationUpdate, OrganizationCreate, OrganizationMembershipCreate, OrganizationMembershipRead, OrganizationRead, OrganizationUpdate, OverviewReport, BillingRenewalResult, BillingRenewalRun, PaymentAdjustmentCreate, PaymentCancel, PaymentCreate, PaymentMarkPaid, PaymentPage, PaymentRead, PaymentReceiptCreate, PaymentRefundCreate, PaymentReminderCandidate, PaymentReminderMark, PaymentSummary, PaymentTransactionRead, SubscriptionChargeCreate, SubscriptionChargeResult, StaffAssignmentInfo, StaffCreate, StaffGroupAssignment, StaffLocationAssignment, StaffProfile, StaffRead, StaffUpdate, StudentAttendanceHistoryItem, StudentContactCreate, StudentCreate, StudentDetail, StudentGroupInfo, StudentLifecycleUpdate, StudentPreferencesRead, StudentPreferencesUpdate, StudentProfile, StudentRead, StudentStatusUpdate, StudentSubscriptionCreate, StudentSubscriptionRead, StudentTransfer, SubscriptionAutoRenewUpdate, SubscriptionPauseCreate, SubscriptionPauseRead, SubscriptionResumeCreate, StudentOverviewItem, SubscriptionPlanChangeCreate, SubscriptionPlanChangeResult, SubscriptionPlanCreate, SubscriptionPlanRead, SubscriptionPlanUpdate, TrialLessonComplete, TrialLessonCreate, TrialLessonRead, TrialLessonUpdate, WaitingCandidate
-from app.schemas import LeadCommentCreate, LeadCommentRead, LeadCommentUpdate, PotentialGroupProposalRead, PotentialGroupProposalWrite, PotentialSchedulePreview
+from app.schemas import StaffIntakeCreate, StudentQuickEdit, LeadCommentCreate, LeadCommentRead, LeadCommentUpdate, PotentialGroupProposalRead, PotentialGroupProposalWrite, PotentialSchedulePreview
 from app.auth import service as auth_service, sessions as auth_sessions
 from app.auth.schemas import RefreshSessionCreate
 from app.auth.schemas import AcceptInvitationCreate, InvitationStatusCreate, InvitationStatusResult, AuthTokenResponse, AuthUserInfo, BootstrapOwnerCreate, BootstrapOwnerResult, BootstrapStatus, LoginCreate, OrganizationInvitationCreate, OrganizationInvitationResult, PasswordResetComplete, PasswordResetLinkCreate, PasswordResetLinkResult
 from app.core.config import settings
 from app.core.security import auth_is_required
-from app.services import audit_service, billing_service, contact_service, crm, group_service, location_service, organization_service, potential_group_service, reporting_service, staff_service, student_service, trial_service, export_service
+from app.services import lead_service, audit_service, billing_service, contact_service, crm, group_service, location_service, organization_service, potential_group_service, reporting_service, staff_service, student_service, trial_service, export_service
 
 router = APIRouter()
 
@@ -361,7 +361,7 @@ def intake_duplicate_check(
 
 @router.post("/intake", response_model=IntakeResult, status_code=201)
 def internal_intake(
-    data: IntakeCreate,
+    data: StaffIntakeCreate,
     access: OrgAccess = Depends(require_org_access_roles(StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER)),
     db: Session = Depends(get_db),
 ):
@@ -396,6 +396,35 @@ def get_student(student_id: UUID, org_id: UUID = Depends(require_org_roles(Staff
         contacts=[ContactRead.model_validate(item) for item in contacts],
         trial_lessons=[TrialLessonRead.model_validate(item) for item in trials],
     )
+
+
+@router.get("/students/{student_id}/contact-choices")
+def student_contact_choices(
+    student_id: UUID,
+    access: OrgAccess = Depends(require_org_access_roles(StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER)),
+    db: Session = Depends(get_db),
+):
+    return lead_service.student_contact_choices(db, access.organization_id, student_id)
+
+
+@router.put("/students/{student_id}/primary-contact/{contact_id}", status_code=204)
+def set_primary_contact(
+    student_id: UUID,
+    contact_id: UUID,
+    access: OrgAccess = Depends(require_org_access_roles(StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER)),
+    db: Session = Depends(get_db),
+):
+    lead_service.set_primary_contact(db, access.organization_id, student_id, contact_id, access.user_id)
+
+
+@router.patch("/students/{student_id}/quick-details", status_code=204)
+def quick_edit_student(
+    student_id: UUID,
+    data: StudentQuickEdit,
+    access: OrgAccess = Depends(require_org_access_roles(StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER)),
+    db: Session = Depends(get_db),
+):
+    lead_service.quick_edit_student(db, access.organization_id, student_id, data, access.user_id)
 
 
 @router.patch("/students/{student_id}/lead-details", response_model=StudentRead)

@@ -8,7 +8,7 @@ from app.models.core import (
     SubscriptionUsage, SubscriptionStatus, Student, Enrollment, EnrollmentStatus, PaymentTransaction,
 )
 from app.models.hardening_extensions import AttendanceDecision
-from app.services import crm, hardening
+from app.services import crm, hardening, weekly_attendance
 
 
 def paid_units(included, paid, charge):
@@ -134,12 +134,20 @@ def control(db, org):
     amounts = balances(db, org, list(students))
     pending = pending_counts(db, org, list(students))
     next_dates = {}
-    for sid, start in db.execute(select(Enrollment.student_id, func.min(LessonSession.starts_at))
+    upcoming = db.execute(select(Enrollment.student_id, Enrollment.group_id, LessonSession.starts_at)
         .join(LessonSession, LessonSession.group_id == Enrollment.group_id)
         .where(Enrollment.organization_id == org, Enrollment.status == EnrollmentStatus.ACTIVE,
                LessonSession.organization_id == org, LessonSession.status == LessonStatus.SCHEDULED,
-               LessonSession.starts_at > datetime.now(timezone.utc)).group_by(Enrollment.student_id)):
-        next_dates[sid] = hardening._local_date(db, org, start)
+               LessonSession.starts_at > datetime.now(timezone.utc))
+        .order_by(LessonSession.starts_at)).all()
+    weekly_history = weekly_attendance.schedule_history(db, org, list({group_id for _, group_id, _ in upcoming}))
+    zone = hardening.organization_timezone(db, org)
+    for sid, group_id, start in upcoming:
+        if sid in next_dates:
+            continue
+        local_start = weekly_attendance.lesson_local_start(start, zone)
+        if weekly_attendance.is_expected(weekly_history.get((group_id, sid), []), local_start):
+            next_dates[sid] = local_start.date()
     invoices = defaultdict(list)
     for item in reminder_queue(db, org):
         invoices[item["student_id"]].append(item)

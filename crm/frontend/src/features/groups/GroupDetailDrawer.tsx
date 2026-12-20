@@ -1,4 +1,6 @@
-import type { ApiGroupDetail } from "../../api";
+import { useState } from "react";
+import type { ApiGroupDetail, ApiGroupSchedule } from "../../api";
+import { SCHEDULE_DAY_NAMES } from "../teaching/model";
 import { ScheduleSlotEditor, type DraftScheduleSlot } from "../../components/ScheduleEditors";
 import { UiIcon } from "../../components/UiIcon";
 import type { PaymentDemo } from "../billing/model";
@@ -67,6 +69,7 @@ type GroupDetailDrawerProps = {
   onToggleCandidatePicker: () => void;
   onCloseCandidatePicker: () => void;
   onAddCandidate: (studentId: EntityId) => void | Promise<void>;
+  onSetWeeklySchedule?: (studentId: EntityId, scheduleId: string | null) => Promise<void>;
 
   onOpenStudent: (studentId: EntityId) => void;
   onOpenStudentAttendance: (studentId: EntityId, groupId: EntityId) => void;
@@ -124,6 +127,7 @@ export function GroupDetailDrawer({
   onToggleCandidatePicker,
   onCloseCandidatePicker,
   onAddCandidate,
+  onSetWeeklySchedule,
   onOpenStudent,
   onOpenStudentAttendance,
   onOpenStudentPayments,
@@ -251,6 +255,12 @@ export function GroupDetailDrawer({
                 </div>
               </div>
               <button className="groupRosterStudentLink" onClick={() => onOpenStudent(member.student_id)}>Картка учня →</button>
+              <StudentWeeklySchedule
+                key={`${member.weekly_weekday}:${member.weekly_start_time}`}
+                member={member}
+                slots={groupDetail.schedules}
+                onSave={onSetWeeklySchedule}
+              />
             </div>
             <button className="groupMemberMetricButton attendanceMetric groupRosterMetric" onClick={() => onOpenStudentAttendance(member.student_id, groupDetail.group.id)}>
               <span className="groupRosterMetricHead"><small>Відвідування</small><b>{member.attendance.attendance_rate}%</b></span>
@@ -274,4 +284,53 @@ export function GroupDetailDrawer({
       </div>}
     </aside>
   </div>;
+}
+
+
+function StudentWeeklySchedule({ member, slots, onSave }: {
+  member: ApiGroupDetail["members"][number];
+  slots: ApiGroupSchedule[];
+  onSave?: GroupDetailDrawerProps["onSetWeeklySchedule"];
+}) {
+  const activeSlot = slots.find(slot =>
+    slot.weekday === member.weekly_weekday && slot.start_time === member.weekly_start_time);
+  const savedValue = activeSlot?.id ?? (member.weekly_weekday == null ? "" : "unavailable");
+  const [choice, setChoice] = useState(savedValue);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const label = member.weekly_weekday == null
+    ? "Усі заняття групи"
+    : `Раз на тиждень · ${SCHEDULE_DAY_NAMES[member.weekly_weekday]}, ${member.weekly_start_time?.slice(0, 5)}`;
+
+  if (!onSave) return member.weekly_weekday == null ? null : <small>{label}</small>;
+  return <details className="entryTools">
+    <summary>{label}</summary>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      setSaving(true);
+      setError("");
+      try {
+        await onSave(member.student_id, choice || null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Не вдалося зберегти розклад.");
+      } finally {
+        setSaving(false);
+      }
+    }}>
+      <label>Заняття учня<select value={choice} disabled={saving} onChange={event => {
+        setChoice(event.target.value);
+        setError("");
+      }}>
+        <option value="">Усі заняття групи</option>
+        {savedValue === "unavailable" && <option value="unavailable" disabled>Попередній час більше не діє</option>}
+        {slots.map(slot => <option key={slot.id} value={slot.id}>
+          Раз на тиждень · {SCHEDULE_DAY_NAMES[slot.weekday]}, {slot.start_time.slice(0, 5)}
+        </option>)}
+      </select></label>
+      <button type="submit" className="search" disabled={saving || choice === savedValue}>
+        {saving ? "Зберігаємо…" : "Зберегти розклад"}
+      </button>
+      {error && <small className="fieldError" role="alert">{error}</small>}
+    </form>
+  </details>;
 }

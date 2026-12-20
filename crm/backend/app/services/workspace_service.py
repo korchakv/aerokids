@@ -34,6 +34,7 @@ from app.models.core import (
     TrialLesson,
     TrialStatus,
 )
+from app.schemas import normalize_ua_phone
 from app.services import crm
 
 # Lazy-loaded by the legacy crm facade after crm.py has initialized.
@@ -498,6 +499,7 @@ def paginate_student_overview(
     *,
     q: str | None = None,
     status: StudentStatus | None = None,
+    contact_issues: bool = False,
     sort: str = "name",
     limit: int = 50,
     offset: int = 0,
@@ -522,7 +524,7 @@ def paginate_student_overview(
             StudentContact.student_id == Student.id,
             Contact.organization_id == org_id,
         )
-        .order_by(StudentContact.is_primary.desc(), Contact.created_at)
+        .order_by(StudentContact.is_primary.desc(), Contact.created_at, Contact.id)
         .limit(1)
         .correlate(Student)
         .scalar_subquery()
@@ -535,11 +537,17 @@ def paginate_student_overview(
             StudentContact.student_id == Student.id,
             Contact.organization_id == org_id,
         )
-        .order_by(StudentContact.is_primary.desc(), Contact.created_at)
+        .order_by(StudentContact.is_primary.desc(), Contact.created_at, Contact.id)
         .limit(1)
         .correlate(Student)
         .scalar_subquery()
     )
+    primary_count = select(func.count(StudentContact.id)).where(
+        StudentContact.organization_id == org_id,
+        StudentContact.student_id == Student.id,
+        StudentContact.is_primary.is_(True),
+    ).correlate(Student).scalar_subquery()
+
     group_projection_filters = [
         Enrollment.organization_id == org_id,
         Enrollment.student_id == Student.id,
@@ -606,11 +614,11 @@ def paginate_student_overview(
             contact_match,
         ))
 
-    total = int(db.scalar(select(func.count(Student.id)).where(*filters)) or 0)
     statement = select(
         Student,
         contact_name.label("contact_name"),
         contact_phone.label("contact_phone"),
+        primary_count.label("primary_count"),
         current_group_id.label("group_id"),
         current_group_name.label("group_name"),
         Organization.timezone.label("organization_timezone"),
@@ -623,7 +631,29 @@ def paginate_student_overview(
     else:
         statement = statement.order_by(Student.first_name, Student.last_name, Student.id)
 
-    rows = db.execute(statement.offset(offset).limit(limit)).all()
+    def issues(phone: str | None, count: int) -> list[str]:
+        flags = []
+        if not phone or not phone.strip():
+            flags.append("missing_contact" if phone is None else "invalid_phone")
+        else:
+            try:
+                normalize_ua_phone(phone)
+            except ValueError:
+                flags.append("invalid_phone")
+        if count > 1:
+            flags.append("multiple_primary")
+        return flags
+
+    if contact_issues:
+        candidates = db.execute(statement.with_only_columns(
+            Student.id, contact_phone, primary_count,
+        )).all()
+        ids = [student_id for student_id, phone, count in candidates if issues(phone, count)]
+        total = len(ids)
+        rows = db.execute(statement.where(Student.id.in_(ids[offset:offset + limit]))).all()
+    else:
+        total = int(db.scalar(select(func.count(Student.id)).where(*filters)) or 0)
+        rows = db.execute(statement.offset(offset).limit(limit)).all()
     items = [{
         "student_id": student.id,
         "first_name": student.first_name,
@@ -634,6 +664,7 @@ def paginate_student_overview(
         "student_status": student.student_status,
         "contact_name": row.contact_name,
         "contact_phone": row.contact_phone,
+        "contact_issues": issues(row.contact_phone, row.primary_count),
         "group_id": row.group_id,
         "group_name": row.group_name,
     } for row in rows for student in [row[0]]]

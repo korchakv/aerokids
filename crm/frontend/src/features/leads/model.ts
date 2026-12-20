@@ -29,6 +29,7 @@ export type Lead = {
   parent: string;
   phone: string;
   childPhone?: string;
+  contactIssues?: import("../../api/types").StudentContactIssue[];
   source: string;
   status: LeadStatus;
   comment?: string;

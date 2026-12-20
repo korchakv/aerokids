@@ -55,7 +55,7 @@ from app.models.hardening import (
     StaffCapability,
     TrialResourceAssignment,
 )
-from app.services import crm
+from app.services import crm, weekly_attendance
 from app.services.schedule_matching import enrollment_schedule_note, evaluate_schedule_match
 
 
@@ -378,7 +378,7 @@ def resource_conflict_reason(
             continue
         if exclude_session_id is not None and session.id == exclude_session_id:
             continue
-        existing_start = _utc_naive(db, org_id, session.starts_at)
+        existing_start = weekly_attendance.group_start_utc(session.starts_at).replace(tzinfo=None)
         if not _overlaps(start, duration_minutes, existing_start, session.duration_minutes):
             continue
         resources = db.scalar(select(LessonResourceAssignment).where(
@@ -404,7 +404,7 @@ def resource_conflict_reason(
                 reasons.append("кімната зайнята")
             elif same_location_without_room:
                 reasons.append("локація зайнята")
-            interval = _conflict_window_label(db, org_id, session.starts_at, session.duration_minutes)
+            interval = _conflict_window_label(db, org_id, weekly_attendance.group_start_utc(session.starts_at), session.duration_minutes)
             group = db.scalar(select(Group).where(
                 Group.organization_id == org_id,
                 Group.id == session.group_id,
@@ -530,7 +530,7 @@ def _future_group_sessions(db: Session, org_id: UUID, group_id: UUID) -> list[Le
         LessonSession.organization_id == org_id,
         LessonSession.group_id == group_id,
         LessonSession.status == LessonStatus.SCHEDULED,
-    )) if _local_date(db, org_id, row.starts_at) >= today]
+    )) if group_lesson_date(db, org_id, row) >= today]
 
 
 def reconcile_group_future_sessions(
@@ -567,7 +567,7 @@ def reconcile_group_future_sessions(
             continue
         if slot is not None and not has_attendance:
             conflict = resource_conflict_reason(
-                db, org_id, session.starts_at, slot.duration_minutes, group.location_id, room_id, staff_id,
+                db, org_id, local, slot.duration_minutes, group.location_id, room_id, staff_id,
                 group_id=group.id, exclude_session_id=session.id,
             )
             if conflict:
@@ -976,9 +976,29 @@ def historical_roster_ids(db: Session, org_id: UUID, group_id: UUID, on_date: da
     return ids
 
 
-def historical_roster(db: Session, org_id: UUID, group_id: UUID, on_date: date) -> list[dict]:
+def group_lesson_date(db: Session, org_id: UUID, lesson: LessonSession) -> date:
+    return weekly_attendance.lesson_local_start(lesson.starts_at, organization_timezone(db, org_id)).date()
+
+
+def lesson_roster_ids(db: Session, org_id: UUID, lesson: LessonSession) -> set[UUID]:
+    local_start = weekly_attendance.lesson_local_start(lesson.starts_at, organization_timezone(db, org_id))
+    enrolled = historical_roster_ids(db, org_id, lesson.group_id, local_start.date())
+    history = weekly_attendance.schedule_history(db, org_id, [lesson.group_id], list(enrolled))
+    scheduled = {student_id for student_id in enrolled if weekly_attendance.is_expected(
+        history.get((lesson.group_id, student_id), []), local_start,
+    )}
+    # Retain marks already entered before a same-day schedule change.
+    marked = set(db.scalars(select(Attendance.student_id).where(
+        Attendance.organization_id == org_id, Attendance.session_id == lesson.id,
+    )))
+    return scheduled | marked
+
+
+def historical_roster(
+    db: Session, org_id: UUID, group_id: UUID, on_date: date, lesson: LessonSession | None = None,
+) -> list[dict]:
     crm.scoped_get(db, Group, org_id, group_id)
-    ids = historical_roster_ids(db, org_id, group_id, on_date)
+    ids = lesson_roster_ids(db, org_id, lesson) if lesson else historical_roster_ids(db, org_id, group_id, on_date)
     if not ids:
         return []
     students = list(db.scalars(select(Student).where(
@@ -1061,9 +1081,12 @@ def create_lesson_session_hardened(db: Session, org_id: UUID, data, user_id: UUI
     )
     if conflict:
         raise HTTPException(status_code=409, detail=conflict)
+    starts_at = data.starts_at
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=organization_timezone(db, org_id))
     session = LessonSession(
         organization_id=org_id, group_id=group.id, location_id=location_id,
-        starts_at=data.starts_at, duration_minutes=data.duration_minutes,
+        starts_at=starts_at.astimezone(timezone.utc), duration_minutes=data.duration_minutes,
         topic=data.topic, curriculum_lesson_id=getattr(data, "curriculum_lesson_id", None),
         notes=data.notes, status=LessonStatus.SCHEDULED,
     )
@@ -1095,7 +1118,7 @@ def _linked_trial_session(
     ensure_group_access(db, org_id, user_id, role, lesson_session.group_id)
     if lesson_session.status != LessonStatus.SCHEDULED:
         raise HTTPException(status_code=409, detail="До пробного можна прив’язати лише заплановане заняття групи")
-    if _utc_naive(db, org_id, starts_at) != _utc_naive(db, org_id, lesson_session.starts_at):
+    if _utc_naive(db, org_id, starts_at) != weekly_attendance.group_start_utc(lesson_session.starts_at).replace(tzinfo=None):
         raise HTTPException(status_code=409, detail="Час пробного має збігатися з часом заняття групи")
     if requested_location_id is not None and requested_location_id != lesson_session.location_id:
         raise HTTPException(status_code=409, detail="Локація пробного має збігатися з локацією групового заняття")
@@ -1307,7 +1330,7 @@ def _renew_from_group_session(
     if student.student_status != StudentStatus.ACTIVE:
         return
     organization = crm.require_organization(db, org_id)
-    after_date = _local_date(db, org_id, session.starts_at) + timedelta(days=1)
+    after_date = group_lesson_date(db, org_id, session) + timedelta(days=1)
     next_start = crm._first_planned_lesson_date(db, org_id, subscription.group_id, after_date)
     # The previous payment's overpayment is historical and cannot pay for this pack.
     credit_before = max(0, subscription.credit_minor)
@@ -1389,8 +1412,8 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
     ))
     if existing is not None:
         return
-    lesson_date = _local_date(db, org_id, session.starts_at)
-    roster = historical_roster_ids(db, org_id, session.group_id, lesson_date)
+    lesson_date = group_lesson_date(db, org_id, session)
+    roster = lesson_roster_ids(db, org_id, session)
     marks = list(db.scalars(select(Attendance).where(
         Attendance.organization_id == org_id,
         Attendance.session_id == session.id,
@@ -1438,8 +1461,8 @@ def save_attendance_hardened(db: Session, org_id: UUID, session_id: UUID, items,
         _reopen_group_lesson_no_commit(db, org_id, session, user_id)
         db.flush()
 
-    lesson_date = _local_date(db, org_id, session.starts_at)
-    roster = historical_roster_ids(db, org_id, session.group_id, lesson_date)
+    lesson_date = group_lesson_date(db, org_id, session)
+    roster = lesson_roster_ids(db, org_id, session)
     submitted = [item.student_id for item in items]
     if len(set(submitted)) != len(submitted):
         raise HTTPException(status_code=422, detail="Учень переданий двічі")

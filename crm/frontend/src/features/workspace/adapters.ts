@@ -14,6 +14,7 @@ export function workspaceStudentToLead(item: WorkspaceStudent): Lead {
     parent: item.contact_name ?? "Контакт не вказано",
     phone: item.contact_phone ?? "",
     childPhone: item.student_phone ?? undefined,
+    contactIssues: item.contact_issues,
     source: item.source ?? "CRM",
     status: "Зарахований",
     groupId: item.group_id ?? undefined,

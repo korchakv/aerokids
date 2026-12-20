@@ -309,7 +309,10 @@ test("group creation can omit schedule or set several different slots", async ({
   await dialog.getByRole("button", { name: "Створити групу", exact: true }).click();
   const emptyScheduleResponse = await withoutSchedule;
   expect(emptyScheduleResponse.ok()).toBeTruthy();
-  expect(emptyScheduleResponse.request().postDataJSON().schedule_slots).toEqual([]);
+  expect(emptyScheduleResponse.request().postDataJSON()).toMatchObject({
+    location_id: null,
+    schedule_slots: [],
+  });
   await expect(dialog).toHaveCount(0);
 
   await page.getByRole("button", { name: "+ Нова група" }).click();
@@ -336,6 +339,7 @@ test("group creation can omit schedule or set several different slots", async ({
   );
   await dialog.getByRole("button", { name: "Створити групу", exact: true }).click();
   const scheduleResponse = await withSchedule;
+  expect(scheduleResponse.request().postDataJSON().location_id).toBe(location.data.id);
   const scheduleResponseBody = await scheduleResponse.text();
   expect(scheduleResponse.status(), scheduleResponseBody).toBe(201);
   expect(scheduleResponse.request().postDataJSON().schedule_slots).toEqual([
