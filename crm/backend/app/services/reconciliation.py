@@ -32,7 +32,7 @@ from app.models.hardening import (
     MakeupCompletionLink,
 )
 from app.models.hardening_extensions import AttendanceDecision, IndividualDerivedBilling
-from app.services import crm, hardening
+from app.services import crm, hardening, weekly_attendance
 
 
 def _upsert_decision(
@@ -74,21 +74,6 @@ def _decision_map(db: Session, org_id: UUID, session_id: UUID) -> dict[UUID, boo
     }
 
 
-def _first_future_group_lesson_date(db: Session, org_id: UUID, group_id: UUID | None, after_date):
-    if group_id is None:
-        return None
-    rows = list(db.scalars(select(LessonSession).where(
-        LessonSession.organization_id == org_id,
-        LessonSession.group_id == group_id,
-        LessonSession.status != LessonStatus.CANCELLED,
-    ).order_by(LessonSession.starts_at)))
-    for row in rows:
-        local_date = hardening._local_date(db, org_id, row.starts_at)
-        if local_date >= after_date:
-            return local_date
-    return None
-
-
 def _create_group_renewal(
     db: Session,
     org_id: UUID,
@@ -122,15 +107,14 @@ def _create_group_renewal(
     if student.student_status != StudentStatus.ACTIVE:
         return
     organization = crm.require_organization(db, org_id)
-    next_start = _first_future_group_lesson_date(
-        db,
-        org_id,
-        subscription.group_id,
-        hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1),
+    not_before = hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1)
+    group_id = subscription.group_id or session.group_id
+    deadline = weekly_attendance.first_group_lesson_date(
+        db, org_id, group_id, subscription.student_id, not_before,
     )
-    deadline = next_start
-    if next_start is None:
-        next_start = hardening._local_date(db, org_id, session.starts_at) + timedelta(days=1)
+    next_start = deadline or weekly_attendance.scheduled_start_fallback(
+        db, org_id, group_id, subscription.student_id, not_before,
+    )
     # Overpayments stay attached to their original payment and do not fund a new pack.
     credit_before = max(0, subscription.credit_minor)
     applied_credit = 0
@@ -196,7 +180,7 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
         return
 
     lesson_date = hardening._local_date(db, org_id, session.starts_at)
-    roster = hardening.historical_roster_ids(db, org_id, session.group_id, lesson_date)
+    roster = hardening.lesson_roster_ids(db, org_id, session)
     marks = list(db.scalars(select(Attendance).where(
         Attendance.organization_id == org_id,
         Attendance.session_id == session.id,
@@ -279,8 +263,10 @@ def reverse_unit(db, org, lesson, mark, actor):
         later.subscription_id = parent.id
         link.session_id = later.session_id
         moved = crm.scoped_get(db, LessonSession, org, later.session_id)
-        payment.due_date = _first_future_group_lesson_date(db, org, child.group_id,
-            hardening._local_date(db, org, moved.starts_at) + timedelta(days=1))
+        payment.due_date = weekly_attendance.first_group_lesson_date(
+            db, org, child.group_id or moved.group_id, child.student_id,
+            hardening._local_date(db, org, moved.starts_at) + timedelta(days=1),
+        )
         db.flush()
         return
     if hardening._subscription_used_units(db, org, child.id) or db.scalar(select(StudentSubscription.id).where(
@@ -323,20 +309,26 @@ def save_group_attendance(
     privileged = role in (StaffRole.OWNER, StaffRole.ADMIN)
     if actor_user_id and start > datetime.now(timezone.utc) and not (privileged and (override_reason or "").strip()):
         raise HTTPException(409, "Майбутнє заняття потребує підтвердження адміністратора та причини")
-    ids = [item.student_id for item in items]
+    submitted_ids = {item.student_id for item in items}
+    lesson_date = hardening._local_date(db, org_id, session.starts_at)
+    # Finalization also bills marks saved in earlier batches.
+    billing_ids = submitted_ids if existing_finalization else (
+        submitted_ids | hardening.historical_roster_ids(db, org_id, session.group_id, lesson_date)
+        | set(db.scalars(select(Attendance.student_id).where(
+            Attendance.organization_id == org_id, Attendance.session_id == session.id,
+        )))
+    )
     list(db.scalars(select(Student.id).where(Student.organization_id == org_id,
-        Student.id.in_(ids)).order_by(Student.id).with_for_update()))
-    before = balances(db, org_id, ids)
+        Student.id.in_(billing_ids)).order_by(Student.id).with_for_update()))
+    roster = hardening.lesson_roster_ids(db, org_id, session)
+    if len(submitted_ids) != len(items):
+        raise HTTPException(status_code=422, detail="Учень переданий двічі")
+    if not submitted_ids.issubset(roster):
+        raise HTTPException(status_code=409, detail="Можна відмічати лише учнів, які мають це заняття у своєму розкладі")
+
+    before = balances(db, org_id, billing_ids)
     previous_decisions = _decision_map(db, org_id, session.id)
     changes = []
-    lesson_date = hardening._local_date(db, org_id, session.starts_at)
-    roster = hardening.historical_roster_ids(db, org_id, session.group_id, lesson_date)
-    submitted_ids = [item.student_id for item in items]
-    if len(set(submitted_ids)) != len(submitted_ids):
-        raise HTTPException(status_code=422, detail="Учень переданий двічі")
-    if not set(submitted_ids).issubset(roster):
-        raise HTTPException(status_code=409, detail="Можна відмічати лише учнів, які були в групі на дату заняття")
-
     result: list[Attendance] = []
     for mark in items:
         if mark.status == AttendanceStatus.LATE:
@@ -381,11 +373,13 @@ def save_group_attendance(
     elif not roster or roster.issubset(marked):
         finalize_group_lesson(db, org_id, session, actor_user_id)
     db.flush()
-    after = balances(db, org_id, ids)
+    after = balances(db, org_id, billing_ids)
+    if not (privileged and (override_reason or "").strip()) and any(
+        balance < -2 and balance < before.get(student_id, 0) for student_id, balance in after.items()
+    ):
+        raise HTTPException(409, "Борг перевищить два заняття. Потрібне рішення адміністратора та причина.")
     for row, old_status in changes:
         balance = after.get(row.student_id, 0)
-        if balance < -2 and balance < before.get(row.student_id, 0) and not (privileged and (override_reason or "").strip()):
-            raise HTTPException(409, "Борг перевищить два заняття. Потрібне рішення адміністратора та причина.")
         crm.record_audit(db, org_id, "student", row.student_id, "attendance.reconciled", {
             "session_id": str(session.id), "before": old_status, "after": row.status.value,
             "balance": balance, "reason": override_reason, "note": row.note}, actor_user_id)

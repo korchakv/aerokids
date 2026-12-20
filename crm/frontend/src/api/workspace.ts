@@ -33,6 +33,7 @@ function queryString(entries: Record<string, string | number | undefined | null>
 export type StudentPageOptions = {
   q?: string;
   status?: "active" | "paused" | "archived";
+  contact_issues?: "true";
   sort?: "name" | "newest" | "oldest";
   limit?: number;
   offset?: number;

@@ -91,6 +91,8 @@ export type ApiLeadComment = {
   updated_at: string;
 };
 
+export type StudentContactIssue = "missing_contact" | "invalid_phone" | "multiple_primary";
+
 export type WorkspaceStudent = {
   student_id: string;
   first_name: string;
@@ -103,6 +105,7 @@ export type WorkspaceStudent = {
   contact_phone: string | null;
   group_id: string | null;
   group_name: string | null;
+  contact_issues?: StudentContactIssue[];
   billing?: {
     paid_lessons: number | null;
     lessons_used: number | null;
@@ -313,6 +316,8 @@ export type ApiGroupMemberDetail = {
   contact_phone: string | null;
   enrollment_started_at: string;
   enrollment_status: "active" | "paused" | "finished";
+  weekly_weekday: number | null;
+  weekly_start_time: string | null;
   attendance: {
     present: number;
     absent: number;

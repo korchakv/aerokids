@@ -1,7 +1,8 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { parseLeadMessage } from "./parseLeadMessage";
 import type { IntakeDuplicateMatch } from "../../api";
 import { crmStatusLabel } from "../workspace/adapters";
-import { emailError, formatUaPhone, normalizeUaPhone, personNameError, uaPhoneError } from "../../utils/contact";
+import { formatUaPhone, normalizeUaPhone, personNameError, uaPhoneError } from "../../utils/contact";
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type MaybePromise = void | Promise<void>;
@@ -11,7 +12,7 @@ export type LeadCreateDialogProps = {
   leadChildName: string;
   leadChildLastName: string;
   leadChildPhone: string;
-  leadAge: number;
+  leadAge: number | "";
   leadContactName: string;
   leadPhone: string;
   leadSource: string;
@@ -21,13 +22,12 @@ export type LeadCreateDialogProps = {
   setLeadChildName: Setter<string>;
   setLeadChildLastName: Setter<string>;
   setLeadChildPhone: Setter<string>;
-  setLeadAge: Setter<number>;
+  setLeadAge: Setter<number | "">;
   setLeadContactName: Setter<string>;
   setLeadPhone: Setter<string>;
   setLeadSource: Setter<string>;
   setLeadComment: Setter<string>;
   onClose: () => void;
-  onCheckDuplicates: () => void | Promise<IntakeDuplicateMatch[]>;
   onOpenDuplicate: (match: IntakeDuplicateMatch) => void;
   onCreate: () => MaybePromise;
 };
@@ -53,11 +53,52 @@ export function LeadCreateDialog({
   setLeadSource,
   setLeadComment,
   onClose,
-  onCheckDuplicates,
   onOpenDuplicate,
   onCreate,
 }: LeadCreateDialogProps) {
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState("");
+  useEffect(() => {
+    if (!open) {
+      setMessage("");
+      setPasteNotice("");
+    }
+  }, [open]);
   if (!open) return null;
+
+  const fillFromMessage = () => {
+    const parsed = parseLeadMessage(message);
+    const filled = [];
+    if (!leadChildName && !leadChildLastName && parsed.child) {
+      const [first, ...last] = parsed.child.split(/\s+/);
+      setLeadChildName(first);
+      setLeadChildLastName(last.join(" "));
+      filled.push("дитина");
+    }
+    if (!leadContactName && parsed.contact) {
+      setLeadContactName(parsed.contact);
+      filled.push("контакт");
+    }
+    if (!leadPhone && parsed.phone) {
+      setLeadPhone(formatUaPhone(parsed.phone));
+      filled.push("телефон");
+    }
+    if (parsed.age !== undefined && leadAge === "") {
+      setLeadAge(parsed.age);
+      filled.push("вік");
+    }
+    if (filled.length) setLeadSource("instagram");
+    setPasteNotice([
+      filled.length ? "Підставлено: " + filled.join(", ") + ". Перевірте поля." : "Немає однозначних даних для порожніх полів.",
+      parsed.ambiguousPhone ? "У повідомленні є кілька номерів. Виберіть потрібний вручну." : "",
+    ].filter(Boolean).join(" "));
+  };
+  const knownContacts = new Set(duplicateMatches.flatMap(match =>
+    match.contact_name && match.contact_phone && normalizeUaPhone(match.contact_phone) === normalizeUaPhone(leadPhone)
+      ? [match.contact_name] : [],
+  ));
+  const contactSuggestion = knownContacts.size === 1 ? [...knownContacts][0] : null;
   const likelyDuplicate = duplicateMatches.some((item) => item.likely_same_student);
   const invalid = Boolean(
     personNameError(leadChildName, "Ім’я дитини")
@@ -65,22 +106,21 @@ export function LeadCreateDialog({
     || uaPhoneError(leadChildPhone, false)
     || personNameError(leadContactName, "Відповідальна особа")
     || uaPhoneError(leadPhone)
+    || (leadAge !== "" && (!Number.isInteger(leadAge) || leadAge < 3 || leadAge > 25))
   );
 
   return <div className="modalBackdrop">
     <div className="groupModal leadCreateModal" data-testid="lead-create-dialog" onClick={(event) => event.stopPropagation()}>
       <button className="drawerClose" aria-label="Закрити нову заявку" onClick={onClose}>×</button>
       <p className="eyebrow">Нова заявка</p><h2>Додати дитину</h2>
-      <div className="formTwo leadCreatePair">
-        <label>Ім’я дитини *<input className={leadChildName && personNameError(leadChildName, "Ім’я дитини") ? "inputInvalid" : ""} value={leadChildName} maxLength={120} onChange={(event) => setLeadChildName(event.target.value)} placeholder="Максим" />{leadChildName && personNameError(leadChildName, "Ім’я дитини") && <small className="fieldError">{personNameError(leadChildName, "Ім’я дитини")}</small>}</label>
-        <label>Прізвище дитини<input className={leadChildLastName && personNameError(leadChildLastName, "Прізвище дитини") ? "inputInvalid" : ""} value={leadChildLastName} maxLength={120} onChange={(event) => setLeadChildLastName(event.target.value)} placeholder="Коваль" /><small className="leadFormHint">Необов’язково · можна дописати пізніше</small>{leadChildLastName && personNameError(leadChildLastName, "Прізвище дитини") && <small className="fieldError">{personNameError(leadChildLastName, "Прізвище дитини")}</small>}</label>
-      </div>
-      <div className="formTwo leadCreatePair">
-        <label>Вік<input type="number" min={3} max={25} value={leadAge} onChange={(event) => setLeadAge(Number(event.target.value))} /></label>
-        <label>Телефон дитини<input type="tel" inputMode="tel" maxLength={19} className={leadChildPhone && uaPhoneError(leadChildPhone, false) ? "inputInvalid" : ""} value={leadChildPhone} onChange={(event) => setLeadChildPhone(event.target.value)} onBlur={() => { if (normalizeUaPhone(leadChildPhone)) setLeadChildPhone(formatUaPhone(leadChildPhone)); void onCheckDuplicates(); }} placeholder="+380 67 123 45 67" /><small className="leadFormHint">Необов’язково</small>{leadChildPhone && uaPhoneError(leadChildPhone, false) && <small className="fieldError">{uaPhoneError(leadChildPhone, false)}</small>}</label>
-      </div>
-      <label>Ім’я відповідальної особи *<input className={leadContactName && personNameError(leadContactName, "Відповідальна особа") ? "inputInvalid" : ""} value={leadContactName} maxLength={160} autoComplete="name" onChange={(event) => setLeadContactName(event.target.value)} placeholder="Оксана або Оксана Петренко" /><small className="leadFormHint">Прізвище можна дописати пізніше</small>{leadContactName && personNameError(leadContactName, "Відповідальна особа") && <small className="fieldError">{personNameError(leadContactName, "Відповідальна особа")}</small>}</label>
-      <label>Телефон відповідального *<input type="tel" inputMode="tel" autoComplete="tel" maxLength={19} className={leadPhone && uaPhoneError(leadPhone) ? "inputInvalid" : ""} value={leadPhone} onChange={(event) => setLeadPhone(event.target.value)} onBlur={() => { if (normalizeUaPhone(leadPhone)) setLeadPhone(formatUaPhone(leadPhone)); void onCheckDuplicates(); }} placeholder="+380 67 123 45 67" />{leadPhone && uaPhoneError(leadPhone) && <small className="fieldError">{uaPhoneError(leadPhone)}</small>}</label>
+      <label>Телефон відповідального *<input autoFocus type="tel" inputMode="tel" autoComplete="tel" maxLength={19} className={leadPhone && uaPhoneError(leadPhone) ? "inputInvalid" : ""} value={leadPhone} onChange={(event) => setLeadPhone(event.target.value)} onBlur={() => { if (normalizeUaPhone(leadPhone)) setLeadPhone(formatUaPhone(leadPhone)); }} placeholder="+380 67 123 45 67" />{leadPhone && uaPhoneError(leadPhone) && <small className="fieldError">{uaPhoneError(leadPhone)}</small>}</label>
+      <details className="entryTools">
+        <summary>Вставити повідомлення</summary>
+        <label>Текст заявки<textarea value={message} maxLength={4000} onChange={(event) => { setMessage(event.target.value); setPasteNotice(""); }}
+          placeholder="Софія, 11 років, мама Олена, 0671234567" /></label>
+        <button type="button" className="search" disabled={!message.trim()} onClick={fillFromMessage}>Підставити у форму</button>
+        {pasteNotice && <p role="status">{pasteNotice}</p>}
+      </details>
       {duplicateChecking && <div className="duplicateCheck pending"><span className="syncPulse" />Перевіряємо номер у CRM…</div>}
       {!duplicateChecking && duplicateMatches.length > 0 && <div className={"duplicateCheck " + (likelyDuplicate ? "blocked" : "warning")}>
         <b>{likelyDuplicate ? "Такий номер уже зареєстровано" : "Цей номер уже є в CRM"}</b>
@@ -90,15 +130,30 @@ export function LeadCreateDialog({
           <strong>Перейти та перевірити →</strong>
         </button>)}</div>
       </div>}
-      <label>Джерело<select value={leadSource} onChange={(event) => setLeadSource(event.target.value)}>
-        <option value="phone">Телефон</option>
-        <option value="website">Сайт</option>
-        <option value="instagram">Instagram</option>
-        <option value="recommendation">Рекомендація</option>
-        <option value="walk-in">Зайшли особисто</option>
-      </select></label>
-      <label>Коментар<textarea value={leadComment} onChange={(event) => setLeadComment(event.target.value)} placeholder="Що цікавить, бажаний час, примітки…" /></label>
-      <button className="primary full" disabled={duplicateChecking || likelyDuplicate || invalid} onClick={() => void onCreate()}>{duplicateChecking ? "Перевіряємо номер…" : likelyDuplicate ? "Перевірте існуючу картку" : "Створити заявку"}</button>
+        <label>Ім’я дитини *<input className={leadChildName && personNameError(leadChildName, "Ім’я дитини") ? "inputInvalid" : ""} value={leadChildName} maxLength={120} onChange={(event) => setLeadChildName(event.target.value)} placeholder="Максим" />{leadChildName && personNameError(leadChildName, "Ім’я дитини") && <small className="fieldError">{personNameError(leadChildName, "Ім’я дитини")}</small>}</label>
+      <label>Ім’я відповідальної особи *<input className={leadContactName && personNameError(leadContactName, "Відповідальна особа") ? "inputInvalid" : ""} value={leadContactName} maxLength={160} autoComplete="name" onChange={(event) => setLeadContactName(event.target.value)} placeholder="Оксана або Оксана Петренко" /><small className="leadFormHint">Прізвище можна дописати пізніше</small>{leadContactName && personNameError(leadContactName, "Відповідальна особа") && <small className="fieldError">{personNameError(leadContactName, "Відповідальна особа")}</small>}</label>
+      {!leadContactName.trim() && contactSuggestion && <button className="link" type="button"
+        onClick={() => setLeadContactName(contactSuggestion)}>Підставити контакт · {contactSuggestion}</button>}
+      <details className="entryTools" open={Boolean(leadChildLastName || leadChildPhone || leadAge !== "" || leadComment)}>
+        <summary>Додаткові дані</summary>
+        <div className="formTwo leadCreatePair">
+          <label>Прізвище дитини<input className={leadChildLastName && personNameError(leadChildLastName, "Прізвище дитини") ? "inputInvalid" : ""} value={leadChildLastName} maxLength={120} onChange={(event) => setLeadChildLastName(event.target.value)} placeholder="Коваль" /><small className="leadFormHint">Необов’язково · можна дописати пізніше</small>{leadChildLastName && personNameError(leadChildLastName, "Прізвище дитини") && <small className="fieldError">{personNameError(leadChildLastName, "Прізвище дитини")}</small>}</label>
+          <label>Вік дитини<input type="number" min={3} max={25} value={leadAge} onChange={(event) => setLeadAge(event.target.value === "" ? "" : Number(event.target.value))} /></label>
+        </div>
+          <label>Телефон дитини<input type="tel" inputMode="tel" maxLength={19} className={leadChildPhone && uaPhoneError(leadChildPhone, false) ? "inputInvalid" : ""} value={leadChildPhone} onChange={(event) => setLeadChildPhone(event.target.value)} onBlur={() => { if (normalizeUaPhone(leadChildPhone)) setLeadChildPhone(formatUaPhone(leadChildPhone)); }} placeholder="+380 67 123 45 67" /><small className="leadFormHint">Необов’язково</small>{leadChildPhone && uaPhoneError(leadChildPhone, false) && <small className="fieldError">{uaPhoneError(leadChildPhone, false)}</small>}</label>
+        <label>Джерело<select value={leadSource} onChange={(event) => setLeadSource(event.target.value)}>
+          <option value="phone">Телефон</option>
+          <option value="website">Сайт</option>
+          <option value="instagram">Instagram</option>
+          <option value="recommendation">Рекомендація</option>
+          <option value="walk-in">Зайшли особисто</option>
+        </select></label>
+        <label>Коментар<textarea value={leadComment} onChange={(event) => setLeadComment(event.target.value)} placeholder="Що цікавить, бажаний час, примітки…" /></label>
+      </details>
+      <button className="primary full" disabled={saving || duplicateChecking || likelyDuplicate || invalid} onClick={async () => {
+        setSaving(true);
+        try { await onCreate(); } finally { setSaving(false); }
+      }}>{saving ? "Зберігаємо…" : duplicateChecking ? "Перевіряємо номер…" : likelyDuplicate ? "Перевірте існуючу картку" : "Створити заявку"}</button>
     </div>
   </div>;
 }

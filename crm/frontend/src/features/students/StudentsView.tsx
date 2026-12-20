@@ -7,12 +7,19 @@ import type { EntityId, Lead } from "../leads/model";
 import type { GroupItem } from "../groups/types";
 import type { WorkspaceStudent } from "../../api";
 import type { PaymentDemo } from "../billing/model";
+import { ColumnPicker, loadColumns, PrimaryContactPicker, StudentQuickEditor, type ContactChoice, type QuickField } from "./StudentRegistryTools";
 
 export type StudentLifecycleLabel = "Активний" | "Пауза" | "Архів";
 export type StudentFilter = "all" | "active" | "paused" | "archived";
 
 type StudentsViewProps = {
   students: Lead[];
+  preferenceKey: string;
+  contactIssuesOnly: boolean;
+  onContactIssuesChange: (checked: boolean) => void;
+  onQuickEdit?: (student: Lead, field: QuickField, value: string) => Promise<void>;
+  onLoadContacts?: (studentId: EntityId) => Promise<ContactChoice[]>;
+  onSetPrimary?: (studentId: EntityId, contactId: string) => Promise<void>;
   totalStudents: number;
   groupedStudents: number;
   pausedStudents: number;
@@ -49,6 +56,16 @@ function formatBillingDate(value: string | null | undefined) {
 
 export function StudentsView(props: StudentsViewProps) {
   const { students,totalStudents,groupedStudents,pausedStudents,groupCount,studentFilter,onFilterChange,query,onQueryChange,pageTotal,pageLimit,pageOffset,loading,error,onPreviousPage,onNextPage,studentStates,groupForStudent,studentBilling,payments,showBilling,onOpenStudent,onOpenAttendance,onOpenPayments,onOpenGroup } = props;
+  const { preferenceKey, contactIssuesOnly, onContactIssuesChange, onQuickEdit, onLoadContacts, onSetPrimary } = props;
+  const [columns, setColumns] = useState(() => loadColumns(preferenceKey));
+  const [editing, setEditing] = useState<EntityId | null>(null);
+  const [contactEditor, setContactEditor] = useState<{ id: EntityId; options: ContactChoice[] } | null>(null);
+  const [contactLoading, setContactLoading] = useState<EntityId | null>(null);
+  const [contactError, setContactError] = useState("");
+  const issueLabels = {
+    missing_contact: "Немає контакту", invalid_phone: "Перевірте номер телефону",
+    multiple_primary: "Кілька основних контактів",
+  };
   const money = (v:number) => new Intl.NumberFormat("uk-UA",{style:"currency",currency:"UAH",maximumFractionDigits:0}).format(v);
   const groups = new Map<string,{id:EntityId|null;name:string;schedule?:string;location?:string;students:Lead[]}>();
   for (const student of students) {
@@ -67,32 +84,46 @@ export function StudentsView(props: StudentsViewProps) {
       <div className="studentGroupCardMain">
         <button className="studentGroupIdentity" onClick={()=>onOpenStudent(student.id,groupId)}>
           <span className="studentGroupAvatar">{student.child?.[0]??"?"}</span>
-          <span className="studentGroupName"><b>{student.child}</b><small>{student.age} років · {student.parent||"Контакт не вказано"}</small><small>{student.phone||"Телефон не вказано"}</small></span>
+          <span className="studentGroupName"><b>{student.child}</b><small>{student.age ? student.age + " років" : "Вік не вказано"}</small></span>
         </button>
         <span className={"studentState "+state.toLowerCase()}>{state}</span>
       </div>
       <div className="studentGroupFacts">
-        <div className="studentGroupFact">
-          <small>АБОНЕМЕНТ</small>
-          <b>{remaining==null?"Абонемент не задано":"Залишилось "+remaining+" занять загалом"}</b>
-          <span>{remaining==null?"Немає оплаченого абонемента":billing?.total_used_lessons!=null&&billing?.total_paid_lessons!=null?"Використано "+billing.total_used_lessons+" · Оплачено "+billing.total_paid_lessons:"Баланс усіх невикористаних занять"}</span>
-        </div>
-        {showBilling&&<div className="studentGroupFact"><small>ОПЛАТА</small><b>{paymentLabel}</b><span>{payment?(payment.balanceAmount>0?"Борг "+money(payment.balanceAmount):"Сплачено "+money(payment.paidAmount||payment.adjustedAmount)):"Сума не вказана"}</span></div>}
-        <div className="studentGroupFact"><small>НАСТУПНА ОПЛАТА</small><b>{formatBillingDate(billing?.next_due_date)}</b><span>{payment?.planName??"Тариф не вказано"}</span></div>
+        {columns.filter(column => column.shown).map(({ id }) => {
+          switch (id) {
+            case "group": return <div className="studentGroupFact" key={id}><small>Група й розклад</small><b>{student.groupName ?? group?.name ?? "Без групи"}</b>{group?.schedule && <span>{group.schedule}</span>}</div>;
+            case "contact": return <div className="studentGroupFact" key={id}><small>Відповідальна особа</small><b>{student.parent || "Не вказано"}</b>{student.phone && <a href={"tel:" + (normalizeUaPhone(student.phone) ?? student.phone)}>{formatUaPhone(student.phone)}</a>}</div>;
+            case "subscription": return <div className="studentGroupFact" key={id}><small>Абонемент</small><b>{remaining == null ? "Не задано" : "Залишок: " + remaining + " занять"}</b></div>;
+            case "payment": return showBilling && <div className="studentGroupFact" key={id}><small>Оплата</small><b>{paymentLabel}</b>{payment && <span>{payment.balanceAmount > 0 ? "Залишок " + money(payment.balanceAmount) : "Сплачено " + money(payment.paidAmount || payment.adjustedAmount)}</span>}</div>;
+            case "due": return showBilling && <div className="studentGroupFact" key={id}><small>Наступна оплата</small><b>{formatBillingDate(billing?.next_due_date)}</b>{payment?.planName && <span>{payment.planName}</span>}</div>;
+          }
+        })}
       </div>
+      {!!student.contactIssues?.length && <ul className="studentIssueList">
+        {student.contactIssues.map(issue => <li key={issue}>{issueLabels[issue]}</li>)}
+      </ul>}
       <div className="studentGroupActions">
-        <button onClick={()=>onOpenStudent(student.id,groupId)}>Картка учня →</button>
+        {onQuickEdit && <button type="button" onClick={() => setEditing(editing === student.id ? null : student.id)}>Швидке редагування</button>}
+        {student.contactIssues?.includes("multiple_primary") && onLoadContacts && onSetPrimary &&
+          <button type="button" disabled={contactLoading !== null} onClick={async () => {
+            setContactLoading(student.id);
+            setContactError("");
+            try { setContactEditor({ id: student.id, options: await onLoadContacts(student.id) }); }
+            catch (err) { setContactError(err instanceof Error ? err.message : "Не вдалося завантажити контакти."); }
+            finally { setContactLoading(null); }
+          }}>{contactLoading === student.id ? "Завантажуємо контакти…" : "Вибрати основний контакт"}</button>}
         {groupId&&<button onClick={()=>onOpenAttendance(student.id,groupId)}>Відвідування →</button>}
         {showBilling&&<button onClick={()=>onOpenPayments(student.id)}>Оплати →</button>}
       </div>
+      {editing === student.id && onQuickEdit && <StudentQuickEditor student={student} onSave={onQuickEdit} onClose={() => setEditing(null)} />}
+      {contactEditor?.id === student.id && onSetPrimary && <PrimaryContactPicker key={student.id} contacts={contactEditor.options}
+        onSave={id => onSetPrimary(student.id, id)} onClose={() => setContactEditor(null)} />}
       <details className="studentGroupMore"><summary>Додаткова інформація</summary>
         <div className="studentGroupMoreGrid">
-          <span><small>Батьки / опікун</small><b>{student.parent||"Не вказано"}</b></span>
-          <span><small>Телефон батьків</small><b>{student.phone||"Не вказано"}</b></span>
           <span><small>Телефон дитини</small><b>{student.childPhone||"Не вказано"}</b></span>
-          <span><small>Тариф</small><b>{payment?.planName??"Не задано"}</b></span>
-          <span><small>Сума останнього платежу</small><b>{payment?money(payment.paidAmount||0):"—"}</b></span>
-          <span><small>Дата нарахування</small><b>{formatBillingDate(payment?.dueDate)}</b></span>
+          {showBilling && <span><small>Тариф</small><b>{payment?.planName??"Не задано"}</b></span>}
+          {showBilling && <span><small>Сума останнього платежу</small><b>{payment?money(payment.paidAmount||0):"—"}</b></span>}
+          {showBilling && <span><small>Дата нарахування</small><b>{formatBillingDate(payment?.dueDate)}</b></span>}
         </div>
         {student.comment&&<p className="studentGroupComment">{student.comment}</p>}
       </details>
@@ -109,10 +140,18 @@ export function StudentsView(props: StudentsViewProps) {
             <button className={"chip "+(studentFilter==="archived"?"active":"")} onClick={()=>onFilterChange("archived")}>Архів</button>
           </div>
         </div>
-      {error&&<div className="registryError" role="alert">{error}</div>}
+      <div className="registryToolbar">
+        <button type="button" className={"chip " + (contactIssuesOnly ? "active" : "")}
+          aria-pressed={contactIssuesOnly} onClick={() => onContactIssuesChange(!contactIssuesOnly)}>Помилки в контактах</button>
+        <ColumnPicker columns={columns} showBilling={showBilling} onChange={next => {
+          setColumns(next);
+          try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Preferences are usable for this session. */ }
+        }} />
+      </div>
+      {(error || contactError) && <div className="registryError" role="alert">{error || contactError}</div>}
       <div className={loading?"registryLoading":""}>
         {loading&&students.length===0&&<div className="emptyState">Завантаження учнів…</div>}
-        {!loading&&students.length===0&&<div className="emptyState">За цим фільтром учнів немає.</div>}
+        {!loading&&students.length===0&&<div className="emptyState">{contactIssuesOnly ? "За цими фільтрами проблем із контактами не знайдено." : "За цим фільтром учнів немає."}</div>}
         {sections.map(section=><section className="studentGroupSection" key={section.id}>
           <header className="studentGroupSectionHead"><div><b>{section.name}</b><small>{section.students.length} учнів{section.schedule?" · "+section.schedule:""}{section.location?" · "+section.location:""}</small></div><button onClick={()=>section.id&&onOpenGroup(section.id)}>Відкрити групу →</button></header>
           <div className="studentGroupCards">{section.students.map(renderStudent)}</div>

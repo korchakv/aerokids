@@ -11,7 +11,6 @@ from app.models.core import (
     Enrollment,
     EnrollmentStatus,
     LessonSession,
-    LessonStatus,
     Payment,
     PaymentReminder,
     PaymentStatus,
@@ -23,7 +22,7 @@ from app.models.core import (
     SubscriptionStatus,
 )
 from app.models.hardening import IndividualLessonSession
-from app.services import crm, hardening
+from app.services import crm, hardening, weekly_attendance
 
 
 def _payment_balance(db: Session, org_id: UUID, payment: Payment) -> int:
@@ -68,16 +67,11 @@ def eligible_subscription(
 
 def _next_start(db: Session, org_id: UUID, subscription: StudentSubscription, not_before: date) -> date:
     if subscription.group_id is not None:
-        sessions = list(db.scalars(select(LessonSession).where(
-            LessonSession.organization_id == org_id,
-            LessonSession.group_id == subscription.group_id,
-            LessonSession.status != LessonStatus.CANCELLED,
-        ).order_by(LessonSession.starts_at)))
-        for lesson in sessions:
-            local_date = hardening._local_date(db, org_id, lesson.starts_at)
-            if local_date >= not_before:
-                return local_date
-        return not_before
+        return weekly_attendance.first_group_lesson_date(
+            db, org_id, subscription.group_id, subscription.student_id, not_before,
+        ) or weekly_attendance.scheduled_start_fallback(
+            db, org_id, subscription.group_id, subscription.student_id, not_before,
+        )
 
     sessions = list(db.scalars(select(IndividualLessonSession).where(
         IndividualLessonSession.organization_id == org_id,
@@ -142,13 +136,16 @@ def run_renewals(
 
     # A new pack can exist before the school publishes the next lesson.
     from app.models.hardening import LessonDerivedBilling
-    for payment, pack in db.execute(select(Payment, StudentSubscription)
+    for payment, pack, group_id in db.execute(select(Payment, StudentSubscription, LessonSession.group_id)
             .join(StudentSubscription, StudentSubscription.id == Payment.subscription_id)
             .join(LessonDerivedBilling, LessonDerivedBilling.payment_id == Payment.id)
+            .join(LessonSession, LessonSession.id == LessonDerivedBilling.session_id)
             .where(Payment.organization_id == org_id, StudentSubscription.organization_id == org_id,
+                   LessonSession.organization_id == org_id,
                    Payment.status == PaymentStatus.PENDING, Payment.due_date.is_(None))):
-        from app.services.reconciliation import _first_future_group_lesson_date
-        payment.due_date = _first_future_group_lesson_date(db, org_id, pack.group_id, pack.starts_on)
+        payment.due_date = weekly_attendance.first_group_lesson_date(
+            db, org_id, pack.group_id or group_id, pack.student_id, pack.starts_on,
+        )
     resumed = _resume_due_pauses(db, org_id, today, actor_user_id)
     expired_rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,

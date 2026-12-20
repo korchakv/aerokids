@@ -299,6 +299,10 @@ class EnrollmentCreate(BaseModel):
     started_at: date | None = None
 
 
+class EnrollmentWeeklyScheduleUpdate(BaseModel):
+    schedule_id: UUID | None
+
+
 class EnrollmentRead(ORMModel):
     id: UUID
     organization_id: UUID
@@ -343,6 +347,10 @@ class IntakeCreate(BaseModel):
     _phone = field_validator("phone")(normalize_ua_phone)
 
 
+class StaffIntakeCreate(IntakeCreate):
+    child_age: int | None = Field(default=None, ge=3, le=25)
+
+
 class IntakeResult(BaseModel):
     student_id: UUID
     contact_id: UUID
@@ -350,12 +358,16 @@ class IntakeResult(BaseModel):
 
 
 class IntakeDuplicateCheck(BaseModel):
-    child_first_name: str = Field(min_length=2, max_length=120)
-    child_age: int = Field(ge=3, le=25)
+    child_first_name: str | None = Field(default=None, min_length=2, max_length=120)
+    child_age: int | None = Field(default=None, ge=3, le=25)
     phone: str = Field(min_length=8, max_length=40)
     child_phone: str | None = Field(default=None, max_length=40)
 
-    _child_name = field_validator("child_first_name")(normalize_person_name)
+    @field_validator("child_first_name")
+    @classmethod
+    def valid_child_name(cls, value: str | None) -> str | None:
+        return normalize_person_name(value) if value is not None else None
+
     _phone = field_validator("phone")(normalize_ua_phone)
 
     @field_validator("child_phone")
@@ -416,6 +428,21 @@ class LeadDetailsUpdate(BaseModel):
     @classmethod
     def valid_comment(cls, value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
+
+
+class StudentQuickEdit(BaseModel):
+    field: Literal["first_name", "last_name", "contact_phone"]
+    value: str = Field(max_length=120)
+
+    @model_validator(mode="after")
+    def normalize_value(self):
+        if self.field == "contact_phone":
+            self.value = normalize_ua_phone(self.value)
+        elif self.field == "last_name" and not self.value.strip():
+            self.value = ""
+        else:
+            self.value = normalize_person_name(self.value)
+        return self
 
 
 class StudentStatusUpdate(BaseModel):
@@ -973,6 +1000,8 @@ class GroupMemberDetail(BaseModel):
     contact_phone: str | None
     enrollment_started_at: date
     enrollment_status: EnrollmentStatus
+    weekly_weekday: int | None = None
+    weekly_start_time: time | None = None
     attendance: GroupMemberAttendanceSummary
     billing: GroupMemberBillingSummary | None = None
     payments: list[PaymentRead] = Field(default_factory=list)

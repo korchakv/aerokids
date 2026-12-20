@@ -178,3 +178,80 @@ def test_invoice_follow_up_survives_reminder_stage_suppression(client):
 
     school.pay(invoice["id"])
     assert school.get()["rows"] == []
+
+
+def test_weekly_student_is_expected_and_billed_only_in_selected_slot(client):
+    from datetime import datetime
+
+    from app.services.weekly_attendance import lesson_local_start
+    from zoneinfo import ZoneInfo
+
+    school = School(client, count=1)
+    classmate = school.post("/students", first_name="Лев")["id"]
+    school.post("/enrollments", student_id=classmate, group_id=school.group)
+    zone = ZoneInfo("Europe/Kyiv")
+    today = datetime.now(zone).date()
+    first = today + timedelta(days=1)
+    other = first + timedelta(days=2)
+    next_week = first + timedelta(weeks=1)
+    weekly = school.post("/group-schedules", group_id=school.group, weekday=first.weekday(), start_time="16:00")
+    school.post("/group-schedules", group_id=school.group, weekday=first.weekday(), start_time="18:00")
+    school.post("/group-schedules", group_id=school.group, weekday=other.weekday(), start_time="16:00")
+
+    setting = f"/groups/{school.group}/members/{school.sid}/weekly-schedule"
+    response = client.put(setting, headers=school.headers, json={"schedule_id": weekly["id"]})
+    assert response.status_code == 204, response.text
+    member = next(row for row in school.get(f"/groups/{school.group}/detail")["members"] if row["student_id"] == school.sid)
+    assert member["weekly_weekday"] == first.weekday()
+    assert member["weekly_start_time"].startswith("16:00")
+
+    charge = school.post("/billing/charges", student_id=school.sid, plan_id=school.plan, group_id=school.group,
+                         starts_on=today.isoformat(), auto_renew=True)
+    assert charge["subscription"]["starts_on"] == first.isoformat()
+    school.pay(charge["payment"]["id"])
+    lessons = {
+        lesson_local_start(datetime.fromisoformat(row["starts_at"]), zone).strftime("%Y-%m-%d %H:%M"): row["id"]
+        for row in school.get(f"/lesson-sessions?group_id={school.group}")
+    }
+    on_slot = lessons[f"{first} 16:00"]
+    other_slot = lessons[f"{first} 18:00"]
+    other_day = lessons[f"{other} 16:00"]
+
+    def roster(lesson_id):
+        return {row["student_id"] for row in school.get(f"/groups/{school.group}/roster?lesson_id={lesson_id}")}
+
+    def mark(lesson_id, students):
+        return client.put(f"/lesson-sessions/{lesson_id}/attendance", headers=school.headers, json={
+            "items": [{"student_id": sid, "status": status} for sid, status in students],
+            "override_reason": "Test clock",
+        })
+
+    assert roster(on_slot) == {school.sid, classmate}
+    assert roster(other_slot) == roster(other_day) == {classmate}
+    assert mark(other_day, [(school.sid, "present")]).status_code == 409
+    assert mark(other_day, [(classmate, "excused")]).status_code == 200
+    assert school.get()["balances"][school.sid] == 1
+    for _ in range(2):
+        result = mark(on_slot, [(school.sid, "present"), (classmate, "excused")])
+        assert result.status_code == 200, result.text
+    assert school.get()["balances"][school.sid] == 0
+    invoices = school.get(f"/payments?student_id={school.sid}")
+    assert len(invoices) == 2
+    assert next(invoice for invoice in invoices if invoice["status"] == "pending")["due_date"] == next_week.isoformat()
+
+
+def test_finalizing_partial_roster_checks_debt_for_earlier_marks(client):
+    school = School(client)
+    school.mark(school.lesson(1))
+    school.mark(school.lesson(2))
+    classmate = school.post("/students", first_name="Лев")["id"]
+    school.post("/enrollments", student_id=classmate, group_id=school.group)
+    third = school.lesson(3)
+    assert school.mark(third)["pending_unit"] is False
+
+    response = client.put(f"/lesson-sessions/{third}/attendance", headers=school.headers, json={
+        "items": [{"student_id": classmate, "status": "excused"}],
+    })
+    assert response.status_code == 409, response.text
+    assert school.get()["balances"][school.sid] == -2
+    assert [row["student_id"] for row in school.get(f"/lesson-sessions/{third}/attendance")] == [school.sid]

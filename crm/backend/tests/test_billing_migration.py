@@ -19,5 +19,5 @@ def test_production_upgrade_preserves_existing_records(monkeypatch):
     # Alembic must advance its own revision without inserting, deleting, or
     # updating any existing CRM records.
     mutations = re.findall(r"^\s*(?:INSERT INTO|DELETE FROM|UPDATE)\s+(\w+)", sql.getvalue(), re.I | re.M)
-    assert mutations == ["alembic_version"] * 3
-    assert "0036_lesson_control" in sql.getvalue()
+    assert mutations == ["alembic_version"] * 4
+    assert "0037_enrollment_weekly_schedule" in sql.getvalue()

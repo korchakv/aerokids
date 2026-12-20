@@ -55,7 +55,7 @@ from app.models.hardening import (
     StaffCapability,
     TrialResourceAssignment,
 )
-from app.services import crm
+from app.services import crm, weekly_attendance
 from app.services.schedule_matching import enrollment_schedule_note, evaluate_schedule_match
 
 
@@ -976,9 +976,25 @@ def historical_roster_ids(db: Session, org_id: UUID, group_id: UUID, on_date: da
     return ids
 
 
-def historical_roster(db: Session, org_id: UUID, group_id: UUID, on_date: date) -> list[dict]:
+def lesson_roster_ids(db: Session, org_id: UUID, lesson: LessonSession) -> set[UUID]:
+    local_start = weekly_attendance.lesson_local_start(lesson.starts_at, organization_timezone(db, org_id))
+    enrolled = historical_roster_ids(db, org_id, lesson.group_id, local_start.date())
+    history = weekly_attendance.schedule_history(db, org_id, [lesson.group_id], list(enrolled))
+    scheduled = {student_id for student_id in enrolled if weekly_attendance.is_expected(
+        history.get((lesson.group_id, student_id), []), local_start,
+    )}
+    # Retain marks already entered before a same-day schedule change.
+    marked = set(db.scalars(select(Attendance.student_id).where(
+        Attendance.organization_id == org_id, Attendance.session_id == lesson.id,
+    )))
+    return scheduled | marked
+
+
+def historical_roster(
+    db: Session, org_id: UUID, group_id: UUID, on_date: date, lesson: LessonSession | None = None,
+) -> list[dict]:
     crm.scoped_get(db, Group, org_id, group_id)
-    ids = historical_roster_ids(db, org_id, group_id, on_date)
+    ids = lesson_roster_ids(db, org_id, lesson) if lesson else historical_roster_ids(db, org_id, group_id, on_date)
     if not ids:
         return []
     students = list(db.scalars(select(Student).where(
@@ -1061,9 +1077,12 @@ def create_lesson_session_hardened(db: Session, org_id: UUID, data, user_id: UUI
     )
     if conflict:
         raise HTTPException(status_code=409, detail=conflict)
+    starts_at = data.starts_at
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=organization_timezone(db, org_id))
     session = LessonSession(
         organization_id=org_id, group_id=group.id, location_id=location_id,
-        starts_at=data.starts_at, duration_minutes=data.duration_minutes,
+        starts_at=starts_at.astimezone(timezone.utc), duration_minutes=data.duration_minutes,
         topic=data.topic, curriculum_lesson_id=getattr(data, "curriculum_lesson_id", None),
         notes=data.notes, status=LessonStatus.SCHEDULED,
     )
@@ -1390,7 +1409,7 @@ def finalize_group_lesson(db: Session, org_id: UUID, session: LessonSession, act
     if existing is not None:
         return
     lesson_date = _local_date(db, org_id, session.starts_at)
-    roster = historical_roster_ids(db, org_id, session.group_id, lesson_date)
+    roster = lesson_roster_ids(db, org_id, session)
     marks = list(db.scalars(select(Attendance).where(
         Attendance.organization_id == org_id,
         Attendance.session_id == session.id,
@@ -1439,7 +1458,7 @@ def save_attendance_hardened(db: Session, org_id: UUID, session_id: UUID, items,
         db.flush()
 
     lesson_date = _local_date(db, org_id, session.starts_at)
-    roster = historical_roster_ids(db, org_id, session.group_id, lesson_date)
+    roster = lesson_roster_ids(db, org_id, session)
     submitted = [item.student_id for item in items]
     if len(set(submitted)) != len(submitted):
         raise HTTPException(status_code=422, detail="Учень переданий двічі")

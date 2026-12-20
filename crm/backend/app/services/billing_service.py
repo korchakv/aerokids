@@ -20,8 +20,6 @@ from app.models.core import (
     Group,
     GroupSchedule,
     GroupStaff,
-    LessonSession,
-    LessonStatus,
     Location,
     Organization,
     OrganizationMembership,
@@ -56,7 +54,6 @@ scoped_get = crm.scoped_get
 record_audit = crm.record_audit
 require_organization = crm.require_organization
 _primary_contact_for_student = crm._primary_contact_for_student
-_comparable_dt = crm._comparable_dt
 materialize_recurring_lesson_sessions = crm.materialize_recurring_lesson_sessions
 
 def _payment_transactions(db: Session, org_id: UUID, payment_id: UUID) -> list[PaymentTransaction]:
@@ -155,27 +152,16 @@ def _first_planned_lesson_date(
     org_id: UUID,
     group_id: UUID | None,
     not_before: date,
+    student_id: UUID | None = None,
 ) -> date:
     if group_id is None:
         return not_before
+    from app.services import weekly_attendance
+
     materialize_recurring_lesson_sessions(db, org_id)
-    organization = require_organization(db, org_id)
-    try:
-        tz = ZoneInfo(organization.timezone)
-    except Exception:
-        tz = timezone.utc
-    candidates = list(db.scalars(
-        select(LessonSession).where(
-            LessonSession.organization_id == org_id,
-            LessonSession.group_id == group_id,
-            LessonSession.status != LessonStatus.CANCELLED,
-        ).order_by(LessonSession.starts_at)
-    ))
-    for lesson in candidates:
-        local_date = _comparable_dt(lesson.starts_at, organization.timezone).date()
-        if local_date >= not_before:
-            return local_date
-    return not_before
+    return weekly_attendance.first_group_lesson_date(
+        db, org_id, group_id, student_id, not_before,
+    ) or weekly_attendance.scheduled_start_fallback(db, org_id, group_id, student_id, not_before)
 
 
 def create_subscription_plan(db: Session, org_id: UUID, data, actor_user_id: UUID | None = None) -> SubscriptionPlan:
@@ -271,7 +257,7 @@ def create_student_subscription(db: Session, org_id: UUID, data) -> StudentSubsc
     if data.discount_minor > price_minor:
         raise HTTPException(status_code=422, detail="Знижка не може бути більшою за вартість тарифу")
     group_id = getattr(data, "group_id", None)
-    starts_on = _first_planned_lesson_date(db, org_id, group_id, data.starts_on)
+    starts_on = _first_planned_lesson_date(db, org_id, group_id, data.starts_on, student.id)
     item = StudentSubscription(
         organization_id=org_id,
         student_id=student.id,
@@ -597,6 +583,7 @@ def run_billing_renewals(
                 org_id,
                 current.group_id,
                 current.ends_on + timedelta(days=1),
+                student.id,
             )
             # Overpayments stay attached to their original payment; they never fund a new pack.
             applied_credit = 0
@@ -714,7 +701,7 @@ def create_subscription_charge(db: Session, org_id: UUID, data, actor_user_id: U
             return _attach_subscription_usage(db, org_id, existing_subscription), existing_payment
 
     group_id = getattr(data, "group_id", None)
-    starts_on = _first_planned_lesson_date(db, org_id, group_id, data.starts_on)
+    starts_on = _first_planned_lesson_date(db, org_id, group_id, data.starts_on, student.id)
 
     duplicate_subscription = db.scalar(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
@@ -1168,6 +1155,20 @@ def list_payments(db: Session, org_id: UUID, student_id: UUID | None = None, sta
     return rows
 
 
+def _lock_payment(db: Session, org_id: UUID, payment_id: UUID) -> Payment:
+    payment_student = select(Payment.student_id).where(Payment.organization_id == org_id, Payment.id == payment_id)
+    # Attendance and billing both lock the student before touching subscriptions or payments.
+    db.scalar(select(Student.id).where(
+        Student.organization_id == org_id, Student.id == payment_student.scalar_subquery(),
+    ).with_for_update())
+    payment = db.scalar(select(Payment).where(
+        Payment.organization_id == org_id, Payment.id == payment_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    return payment
+
+
 def add_payment_receipt(
     db: Session,
     org_id: UUID,
@@ -1178,10 +1179,7 @@ def add_payment_receipt(
     note: str | None = None,
     actor_user_id: UUID | None = None,
 ) -> Payment:
-    payment = db.scalar(select(Payment).where(Payment.organization_id == org_id,
-        Payment.id == payment_id).with_for_update().execution_options(populate_existing=True))
-    if payment is None:
-        raise HTTPException(status_code=404, detail="Payment not found")
+    payment = _lock_payment(db, org_id, payment_id)
     if payment.status in {PaymentStatus.CANCELLED, PaymentStatus.REFUNDED}:
         raise HTTPException(status_code=409, detail="This charge cannot accept payments")
 
@@ -1236,7 +1234,7 @@ def add_payment_receipt(
 
 
 def mark_payment_paid(db: Session, org_id: UUID, payment_id: UUID, method: PaymentMethod, paid_at: datetime | None = None, actor_user_id: UUID | None = None) -> Payment:
-    payment = scoped_get(db, Payment, org_id, payment_id)
+    payment = _lock_payment(db, org_id, payment_id)
     finance = payment_financials(db, org_id, payment)
     if payment.status in {PaymentStatus.CANCELLED, PaymentStatus.REFUNDED}:
         raise HTTPException(status_code=409, detail="This charge cannot be marked as paid")
@@ -1263,7 +1261,7 @@ def add_payment_adjustment(
     reason: str,
     actor_user_id: UUID | None = None,
 ) -> Payment:
-    payment = scoped_get(db, Payment, org_id, payment_id)
+    payment = _lock_payment(db, org_id, payment_id)
     if payment.status == PaymentStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Cancelled charge cannot be adjusted")
     _materialize_legacy_settlement(db, org_id, payment)
@@ -1321,7 +1319,7 @@ def refund_payment(
     reduce_charge: bool = False,
     actor_user_id: UUID | None = None,
 ) -> Payment:
-    payment = scoped_get(db, Payment, org_id, payment_id)
+    payment = _lock_payment(db, org_id, payment_id)
     if payment.status == PaymentStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Cancelled charge cannot be refunded")
     _materialize_legacy_settlement(db, org_id, payment)
@@ -1415,7 +1413,7 @@ def payment_summary(db: Session, org_id: UUID) -> dict:
 
 
 def cancel_payment(db: Session, org_id: UUID, payment_id: UUID, reason: str, actor_user_id: UUID | None = None) -> Payment:
-    payment = scoped_get(db, Payment, org_id, payment_id)
+    payment = _lock_payment(db, org_id, payment_id)
     finance = payment_financials(db, org_id, payment)
     if payment.status != PaymentStatus.PENDING or finance["net_paid_minor"] > 0:
         raise HTTPException(status_code=409, detail="Only unpaid pending charges can be cancelled")

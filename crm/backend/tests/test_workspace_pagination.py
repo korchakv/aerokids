@@ -229,3 +229,68 @@ def test_teacher_student_page_never_projects_a_foreign_active_group(client):
     assert page.json()["total"] == 1
     assert page.json()["items"][0]["group_id"] == assigned_group["id"]
     assert page.json()["items"][0]["group_name"] == "Assigned Group"
+
+
+def test_contact_review_and_quick_edit_are_scoped_and_preserve_other_fields(client):
+    owner, headers = _bootstrap(client, "contact-review")
+    student = _create_student(client, headers, "Марта")
+    missing = _create_student(client, headers, "Анна")
+    clean = _create_student(client, headers, "Софія")
+    org_id = UUID(owner["organization_id"])
+    from app.models.core import Contact, StudentContact
+
+    with SessionLocal() as db:
+        first = Contact(organization_id=org_id, full_name="Олена", phone="incorrect")
+        second = Contact(organization_id=org_id, full_name="Ірина", phone="+380671234567")
+        db.add_all([first, second])
+        db.flush()
+        second_id = str(second.id)
+        db.add_all([
+            StudentContact(organization_id=org_id, student_id=UUID(student["id"]), contact_id=first.id, is_primary=True),
+            StudentContact(organization_id=org_id, student_id=UUID(student["id"]), contact_id=second.id, is_primary=True),
+            StudentContact(organization_id=org_id, student_id=UUID(clean["id"]), contact_id=second.id, is_primary=True),
+        ])
+        db.commit()
+
+    page = client.get("/workspace/students/page?contact_issues=true&limit=1&offset=1", headers=headers).json()
+    assert page["total"] == 2
+    assert page["items"][0]["student_id"] == student["id"]
+    assert set(page["items"][0]["contact_issues"]) == {"invalid_phone", "multiple_primary"}
+    review = client.get("/workspace/students/page?contact_issues=true&limit=1", headers=headers).json()
+    assert review["items"][0]["student_id"] == missing["id"]
+    assert review["items"][0]["contact_issues"] == ["missing_contact"]
+
+    url = f"/students/{student['id']}"
+    other = client.post("/organizations", json={"name": "Other school", "slug": "contact-review-foreign"})
+    assert other.status_code == 201, other.text
+    other_headers = {"X-Organization-Id": other.json()["id"]}
+    assert client.patch(url + "/quick-details", json={"field": "first_name", "value": "Марія"}, headers=other_headers).status_code == 404
+    assert client.get(url + "/contact-choices", headers=other_headers).status_code == 404
+    assert client.put(url + f"/primary-contact/{second_id}", headers=other_headers).status_code == 404
+    assert client.put(url + f"/primary-contact/{second_id}", headers=headers).status_code == 204
+    assert client.patch(url + "/quick-details", json={"field": "first_name", "value": "Марія"}, headers=headers).status_code == 204
+    assert client.patch(url + "/quick-details", json={"field": "contact_phone", "value": "050 123 45 67"}, headers=headers).status_code == 204
+    page = client.get("/workspace/students/page", headers=headers).json()
+    by_id = {item["student_id"]: item for item in page["items"]}
+    assert by_id[student["id"]]["first_name"] == "Марія"
+    assert by_id[student["id"]]["age"] == 10
+    assert by_id[student["id"]]["contact_name"] == "Ірина"
+    assert by_id[student["id"]]["contact_issues"] == []
+    assert by_id[clean["id"]]["contact_phone"] == "+380501234567"
+
+
+def test_staff_intake_can_start_with_phone_and_save_without_age(client):
+    _, headers = _bootstrap(client, "intake-phone-first")
+    original = client.post("/intake", headers=headers, json={
+        "phone": "0675554433", "contact_name": "Олена", "child_first_name": "Марко",
+    })
+    assert original.status_code == 201, original.text
+    match = client.post("/intake/duplicate-check", headers=headers, json={"phone": "0675554433"})
+    assert match.status_code == 200, match.text
+    assert match.json()["matches"][0]["contact_name"] == "Олена"
+    assert match.json()["matches"][0]["age"] is None
+    assert not match.json()["matches"][0]["likely_same_student"]
+    duplicate = client.post("/intake", headers=headers, json={
+        "phone": "0675554433", "contact_name": "Олена", "child_first_name": "Марко", "child_age": 10,
+    })
+    assert duplicate.status_code == 409, duplicate.text

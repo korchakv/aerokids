@@ -14,8 +14,9 @@ export function loadStudentAttendanceHistory(studentId: string, session: Session
   return apiGet<ApiStudentAttendanceHistoryItem[]>(`/students/${studentId}/attendance-history`, session);
 }
 
-export function loadGroupRoster(groupId: string, session: Session) {
-  return apiGet<ApiGroupRosterStudent[]>(`/groups/${groupId}/roster`, session);
+export function loadGroupRoster(groupId: string, session: Session, lessonId: string) {
+  const query = new URLSearchParams({ lesson_id: lessonId });
+  return apiGet<ApiGroupRosterStudent[]>(`/groups/${groupId}/roster?${query}`, session);
 }
 
 export function loadGroupDetail(groupId: string, session: Session) {

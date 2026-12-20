@@ -235,7 +235,7 @@ export function AttendanceView({
                 {(value === "absent" || value === "excused") && <input className="attendanceReasonInput" value={attendanceNotes[selectedLesson.id]?.[student.id] ?? ""} onChange={(event) => onAttendanceNoteChange(student.id, event.target.value)} maxLength={300} placeholder={value === "excused" ? "Причина / коментар (за потреби)" : "Причина відсутності (за потреби)"} />}
               </div>;
             })}
-            {lessonStudents.length === 0 && <div className="emptyState">У цій групі поки немає активних учнів. Додайте учнів до групи, щоб відмічати відвідування.</div>}
+            {!attendanceLoading && lessonStudents.length === 0 && <div className="emptyState">На це заняття учнів за розкладом немає.</div>}
           </div>
           </fieldset><small>Прогноз за позначками. Остаточне списання визначає тариф.</small><div className="attendanceFooter">
             <span>{attendanceLoading ? "Завантажуємо…" : <>Позначено: <b>{Object.keys(attendance[selectedLesson.id] ?? {}).length}/{lessonStudents.length}</b>{lessonStudents.length > Object.keys(attendance[selectedLesson.id] ?? {}).length && <small> · ще {lessonStudents.length - Object.keys(attendance[selectedLesson.id] ?? {}).length}</small>}</>}</span>

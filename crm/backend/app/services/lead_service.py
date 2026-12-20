@@ -22,7 +22,7 @@ from app.models.core import (
     TrialStatus,
     User,
 )
-from app.schemas import IntakeCreate, LeadDetailsUpdate
+from app.schemas import IntakeCreate, LeadDetailsUpdate, StudentQuickEdit
 from app.services import crm
 
 # Lazy-loaded by the legacy crm facade after crm.py has initialized.
@@ -84,14 +84,14 @@ def enforce_public_intake_rate_limit(
 def find_intake_phone_duplicates(
     db: Session,
     org_id: UUID,
-    child_first_name: str,
-    child_age: int,
+    child_first_name: str | None,
+    child_age: int | None,
     phone: str,
     child_phone: str | None = None,
 ) -> list[dict]:
     parent_phone = normalize_phone(phone)
     normalized_child_phone = normalize_phone(child_phone) if child_phone else None
-    normalized_name = child_first_name.strip().casefold()
+    normalized_name = (child_first_name or "").strip().casefold()
     matches: dict[UUID, dict] = {}
 
     direct_numbers = {value for value in (parent_phone, normalized_child_phone) if value}
@@ -124,7 +124,7 @@ def find_intake_phone_duplicates(
     for student, contact in contact_rows:
         same_child = (
             student.first_name.strip().casefold() == normalized_name
-            and student.age_at_inquiry == child_age
+            and (child_age is None or student.age_at_inquiry is None or student.age_at_inquiry == child_age)
         )
         existing = matches.get(student.id)
         if existing:
@@ -274,6 +274,65 @@ def create_intake(db: Session, organization: Organization, data: IntakeCreate, a
     db.refresh(student)
     db.refresh(contact)
     return student, contact
+
+
+def student_contact_choices(db: Session, org_id: UUID, student_id: UUID) -> list[dict]:
+    scoped_get(db, Student, org_id, student_id)
+    rows = db.execute(select(Contact, StudentContact.is_primary)
+        .join(StudentContact, StudentContact.contact_id == Contact.id)
+        .where(Contact.organization_id == org_id, StudentContact.organization_id == org_id,
+               StudentContact.student_id == student_id)
+        .order_by(StudentContact.is_primary.desc(), Contact.full_name, Contact.id)).all()
+    return [{"id": contact.id, "name": contact.full_name, "phone": contact.phone, "primary": primary}
+            for contact, primary in rows]
+
+
+def set_primary_contact(db: Session, org_id: UUID, student_id: UUID, contact_id: UUID, actor_id: UUID | None):
+    student = db.scalar(select(Student).where(
+        Student.organization_id == org_id, Student.id == student_id,
+    ).with_for_update())
+    if student is None:
+        raise HTTPException(404, "Учня не знайдено")
+    links = list(db.scalars(select(StudentContact).join(Contact, Contact.id == StudentContact.contact_id)
+        .where(StudentContact.organization_id == org_id, StudentContact.student_id == student_id,
+               Contact.organization_id == org_id)))
+    if not any(link.contact_id == contact_id for link in links):
+        raise HTTPException(404, "Контакт учня не знайдено")
+    for link in links:
+        link.is_primary = link.contact_id == contact_id
+    record_audit(db, org_id, "student", student_id, "student.primary_contact_updated",
+                 {"contact_id": str(contact_id)}, actor_id)
+    db.commit()
+
+
+def quick_edit_student(
+    db: Session, org_id: UUID, student_id: UUID, data: StudentQuickEdit, actor_id: UUID | None,
+) -> dict:
+    student = db.scalar(select(Student).where(
+        Student.organization_id == org_id, Student.id == student_id,
+    ).with_for_update())
+    if student is None:
+        raise HTTPException(404, "Учня не знайдено")
+
+    if data.field == "contact_phone":
+        contact = db.scalar(
+            select(Contact).join(StudentContact, StudentContact.contact_id == Contact.id)
+            .where(Contact.organization_id == org_id, StudentContact.organization_id == org_id,
+                   StudentContact.student_id == student.id)
+            .order_by(StudentContact.is_primary.desc(), Contact.created_at, Contact.id)
+            .limit(1).with_for_update(of=Contact)
+        )
+        if contact is None:
+            raise HTTPException(409, "Спершу додайте відповідальну особу в картці учня.")
+        contact.phone = data.value
+    elif data.field == "first_name":
+        student.first_name = data.value
+    else:
+        student.last_name = data.value or None
+
+    record_audit(db, org_id, "student", student.id, "lead.details_updated",
+                 {"changed_fields": [data.field]}, actor_id)
+    db.commit()
 
 
 def update_lead_details(

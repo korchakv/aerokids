@@ -470,12 +470,18 @@ def transfer_student_hardened(
 def group_roster_hardened(
     group_id: UUID,
     at: date | None = Query(default=None),
+    lesson_id: UUID | None = Query(default=None),
     access: OrgAccess = Depends(get_org_access),
     db: Session = Depends(get_db),
 ):
     hardening.ensure_group_access(db, access.organization_id, access.user_id, access.role, group_id)
     on_date = at or hardening.organization_today(db, access.organization_id)
-    return hardening.historical_roster(db, access.organization_id, group_id, on_date)
+    lesson = None
+    if lesson_id is not None:
+        lesson = crm.scoped_get(db, LessonSession, access.organization_id, lesson_id)
+        if lesson.group_id != group_id:
+            raise HTTPException(404, "Заняття не належить цій групі")
+    return hardening.historical_roster(db, access.organization_id, group_id, on_date, lesson)
 
 
 @router.get("/groups/{group_id}/detail", response_model=GroupDetail)
@@ -917,6 +923,7 @@ def workspace_lead_counts(
 @router.get("/workspace/students/page")
 def workspace_students_page(
     q: str | None = None,
+    contact_issues: bool = False,
     status: StudentStatus | None = None,
     sort: str = Query(default="name", pattern="^(name|newest|oldest)$"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -931,6 +938,7 @@ def workspace_students_page(
         access.role,
         q=q,
         status=status,
+        contact_issues=contact_issues,
         sort=sort,
         limit=limit,
         offset=offset,

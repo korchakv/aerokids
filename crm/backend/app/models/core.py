@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import date, datetime, time, timezone
 
-from sqlalchemy import JSON, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -271,6 +271,23 @@ class Enrollment(Base):
     schedule_match: Mapped[str | None] = mapped_column(String(20))
     schedule_note: Mapped[str | None] = mapped_column(Text)
 
+
+class EnrollmentWeeklySchedule(Base):
+    __tablename__ = "enrollment_weekly_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "(weekday IS NULL AND start_time IS NULL) OR "
+            "(weekday IS NOT NULL AND start_time IS NOT NULL AND weekday BETWEEN 0 AND 6)",
+            name="ck_enrollment_weekly_slot",
+        ),
+    )
+
+    enrollment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("enrollments.id", ondelete="CASCADE"), primary_key=True,
+    )
+    effective_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    weekday: Mapped[int | None] = mapped_column(Integer)
+    start_time: Mapped[time | None] = mapped_column(Time)
 
 
 class GroupSchedule(Base):

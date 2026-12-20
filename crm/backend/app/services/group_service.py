@@ -36,7 +36,7 @@ from app.models.core import (
     SubscriptionStatus,
     SubscriptionUsage,
 )
-from app.services import audit_service, billing_service, workspace_service
+from app.services import audit_service, billing_service, weekly_attendance, workspace_service
 
 
 def _require_organization(db: Session, org_id: UUID) -> Organization:
@@ -321,6 +321,12 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
         return {"group": group, "schedules": schedules, "members": []}
 
     student_ids = [item.student_id for item in enrollments]
+    weekly_history = weekly_attendance.schedule_history(db, org_id, [group.id], student_ids)
+    try:
+        local_zone = ZoneInfo(organization.timezone)
+    except (ValueError, KeyError):
+        local_zone = ZoneInfo("UTC")
+    today = datetime.now(local_zone).date()
     students = {
         item.id: item
         for item in db.scalars(
@@ -507,7 +513,9 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             .order_by(Enrollment.student_id, LessonSession.starts_at.asc())
         ).all()
         for student_id, starts_at in next_session_rows:
-            next_session_by_student.setdefault(student_id, starts_at)
+            local_start = weekly_attendance.lesson_local_start(starts_at, local_zone)
+            if weekly_attendance.is_expected(weekly_history.get((group.id, student_id), []), local_start):
+                next_session_by_student.setdefault(student_id, local_start.date())
 
     members = []
     for enrollment in enrollments:
@@ -568,9 +576,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
 
             next_due_date = None
             if total_remaining_lessons == 1:
-                next_session = next_session_by_student.get(student.id)
-                if next_session is not None:
-                    next_due_date = next_session.astimezone(ZoneInfo(organization.timezone or "Europe/Kyiv")).date()
+                next_due_date = next_session_by_student.get(student.id)
 
             last_paid = next(
                 (item for item in payment_rows if item.paid_minor - item.refunded_minor > 0),
@@ -604,6 +610,9 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 "subscription_ends_on": latest_subscription.ends_on if latest_subscription else None,
             }
 
+        weekly_rule = weekly_attendance.rule_on(
+            weekly_history.get((group.id, student.id), []), max(today, enrollment.started_at),
+        )
         members.append({
             "student_id": student.id,
             "first_name": student.first_name,
@@ -614,6 +623,8 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             "contact_phone": contact.phone if contact else None,
             "enrollment_started_at": enrollment.started_at,
             "enrollment_status": enrollment.status,
+            "weekly_weekday": weekly_rule.weekday if weekly_rule else None,
+            "weekly_start_time": weekly_rule.start_time if weekly_rule else None,
             "attendance": attendance_summary,
             "billing": billing,
             "payments": payment_rows,

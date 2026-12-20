@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import OrgAccess, get_db, get_org_access
-from app.schemas import EnrollmentCreate, EnrollmentRead, StudentTransfer
-from app.services import enrollment_hardening, hardening
+from app.schemas import EnrollmentCreate, EnrollmentRead, EnrollmentWeeklyScheduleUpdate, StudentTransfer
+from app.services import enrollment_hardening, hardening, weekly_attendance
 
 
 router = APIRouter()
@@ -47,4 +47,18 @@ def transfer_student(
         data.to_group_id,
         data.started_at,
         access.user_id,
+    )
+
+
+@router.put("/groups/{group_id}/members/{student_id}/weekly-schedule", status_code=204)
+def set_weekly_schedule(
+    group_id: UUID,
+    student_id: UUID,
+    data: EnrollmentWeeklyScheduleUpdate,
+    access: OrgAccess = Depends(_require_students),
+    db: Session = Depends(get_db),
+):
+    hardening.ensure_group_access(db, access.organization_id, access.user_id, access.role, group_id)
+    weekly_attendance.set_schedule(
+        db, access.organization_id, group_id, student_id, data.schedule_id, access.user_id,
     )

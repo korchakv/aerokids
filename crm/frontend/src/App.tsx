@@ -1,7 +1,7 @@
 import { BillingControl, type Control } from "./features/billing/BillingControl";
 import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { UiIcon, navigationIcon } from "./components/UiIcon";
 import { AuditHistory } from "./components/AuditHistory";
 import { LoginView } from "./features/auth/LoginView";
@@ -37,6 +37,7 @@ import { SettingsView } from "./features/settings/SettingsView";
 import { ReportsView } from "./features/reports/ReportsView";
 import { LessonsView } from "./features/learning/LessonsView";
 import { StudentDrawer, StudentsView, type StudentFilter, type StudentLifecycleLabel } from "./features/students/StudentsView";
+import type { ContactChoice, QuickField } from "./features/students/StudentRegistryTools";
 import { applyOperations, paymentPageItemToDemo, paymentReadToDemo } from "./features/operations/adapters";
 import { applyWorkspace, crmStatusLabel, crmStatusValue, workspaceGroupToGroupItem, workspaceStudentLifecycle, workspaceStudentToLead } from "./features/workspace/adapters";
 import { cleanSpaces, emailError, formatUaPhone, fullNameError, normalizeUaPhone, normalizedSearch, personNameError, searchMatches, uaPhoneError } from "./utils/contact";
@@ -142,6 +143,14 @@ function App() {
   const [leadCommentSaving, setLeadCommentSaving] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [active, setActive] = useState("Дашборд");
+  const workspaceScroll = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const remember = () => workspaceScroll.current.set(active, window.scrollY);
+    const restore = workspaceScroll.current.get(active) ?? 0;
+    window.scrollTo({ top: restore, behavior: "instant" });
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, [active]);
   const [organizationName, setOrganizationName] = useState("");
   const [organizationTimezone, setOrganizationTimezone] = useState("Europe/Kyiv");
   const [organizationCurrency, setOrganizationCurrency] = useState("UAH");
@@ -162,6 +171,7 @@ function App() {
   const [leadDeleteSaving, setLeadDeleteSaving] = useState(false);
   const [studentFilter, setStudentFilter] = useState<StudentFilter>("all");
   const [studentRegistryQuery, setStudentRegistryQuery] = useState("");
+  const [studentContactIssuesOnly, setStudentContactIssuesOnly] = useState(false);
   const [studentRegistryRows, setStudentRegistryRows] = useState<Lead[]>([]);
   const [studentRegistryBilling, setStudentRegistryBilling] = useState<Record<string, WorkspaceStudent["billing"]>>({});
   const [studentRegistryStates, setStudentRegistryStates] = useState<Record<EntityId, StudentLifecycleLabel>>({});
@@ -189,7 +199,7 @@ function App() {
   const [leadChildName, setLeadChildName] = useState("");
   const [leadChildLastName, setLeadChildLastName] = useState("");
   const [leadChildPhone, setLeadChildPhone] = useState("");
-  const [leadAge, setLeadAge] = useState(9);
+  const [leadAge, setLeadAge] = useState<number | "">("");
   const [leadContactName, setLeadContactName] = useState("");
   const [leadPhone, setLeadPhone] = useState("");
   const [leadSource, setLeadSource] = useState("phone");
@@ -205,6 +215,7 @@ function App() {
   const [leadEditSaving, setLeadEditSaving] = useState(false);
   const [leadDuplicateMatches, setLeadDuplicateMatches] = useState<IntakeDuplicateMatch[]>([]);
   const [leadDuplicateChecking, setLeadDuplicateChecking] = useState(false);
+  const duplicateRequest = useRef(0);
   const [leads, setLeads] = useState<Lead[]>(apiEnabled ? [] : initialLeads);
   const [groups, setGroups] = useState<GroupItem[]>(apiEnabled ? [] : [
     { id: "1", name: "FPV Start 8–10", ages: "8–10", schedule: "Пн / Ср · 17:00", location: "Основна локація", capacity: 8, members: ["8", "9"] },
@@ -226,8 +237,8 @@ function App() {
   const [studentAttendanceHistory, setStudentAttendanceHistory] = useState<ApiStudentAttendanceHistoryItem[]>([]);
   const [studentAttendanceHistoryLoading, setStudentAttendanceHistoryLoading] = useState(false);
   const [lessonSaveNotice, setLessonSaveNotice] = useState<"" | "details" | "attendance">("");
-  const [lessonRoster, setLessonRoster] = useState<ApiGroupRosterStudent[] | null>(null);
-  const [lessonRosterLoading, setLessonRosterLoading] = useState(false);
+  const [lessonRoster, setLessonRoster] = useState<{ lessonId: string; students: ApiGroupRosterStudent[] } | null>(null);
+  const [weeklyScheduleRevision, setWeeklyScheduleRevision] = useState(0);
   const [lessonTopicDraft, setLessonTopicDraft] = useState("");
   const [lessonNotesDraft, setLessonNotesDraft] = useState("");
   const [lessonDetailsSaving, setLessonDetailsSaving] = useState(false);
@@ -636,7 +647,7 @@ function App() {
 
   useEffect(() => {
     setStudentRegistryOffset(0);
-  }, [studentFilter, studentRegistryQuery]);
+  }, [studentFilter, studentRegistryQuery, studentContactIssuesOnly]);
 
   useEffect(() => {
     setGroupRegistryOffset(0);
@@ -650,17 +661,25 @@ function App() {
     const timer = window.setTimeout(() => {
       loadWorkspaceStudentsPage(session, {
         q: studentRegistryQuery,
+        contact_issues: studentContactIssuesOnly ? "true" : undefined,
         status: studentFilter === "all" ? undefined : studentFilter,
         sort: "name",
         limit: REGISTRY_PAGE_SIZE,
         offset: studentRegistryOffset,
       }).then((page) => {
         if (cancelled) return;
-        if (page.total > 0 && studentRegistryOffset >= page.total) {
-          setStudentRegistryOffset(Math.floor((page.total - 1) / REGISTRY_PAGE_SIZE) * REGISTRY_PAGE_SIZE);
+        if (studentRegistryOffset > 0 && studentRegistryOffset >= page.total) {
+          setStudentRegistryOffset(Math.max(0, Math.floor((page.total - 1) / REGISTRY_PAGE_SIZE) * REGISTRY_PAGE_SIZE));
           return;
         }
-        setStudentRegistryRows(page.items.map(workspaceStudentToLead));
+        const rows = page.items.map(workspaceStudentToLead);
+        const byId = new Map(rows.map(row => [row.id, row]));
+        setStudentRegistryRows(rows);
+        setLeads(current => current.map(lead => {
+          const row = byId.get(lead.id);
+          return row ? { ...lead, firstName: row.firstName, lastName: row.lastName,
+            child: row.child, parent: row.parent, phone: row.phone } : lead;
+        }));
         setStudentRegistryBilling(Object.fromEntries(page.items.map((item) => [item.student_id, item.billing ?? null])));
         setStudentRegistryStates(Object.fromEntries(page.items.map((item) => [item.student_id, workspaceStudentLifecycle(item)])));
         setStudentRegistryTotal(page.total);
@@ -674,7 +693,7 @@ function App() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [active, session?.accessToken, session?.organizationId, studentFilter, studentRegistryQuery, studentRegistryOffset, registryRefreshTick]);
+  }, [active, session?.accessToken, session?.organizationId, studentFilter, studentRegistryQuery, studentContactIssuesOnly, studentRegistryOffset, registryRefreshTick]);
 
   useEffect(() => {
     if (!apiEnabled || !session || active !== "Групи") return;
@@ -899,10 +918,13 @@ function App() {
 
   const demoRegistryStudents = useMemo(() => {
     const query = normalizedSearch(studentRegistryQuery);
-    return visibleStudents.filter((student) => !query || normalizedSearch([
-      student.child, student.parent, student.phone, student.childPhone, student.groupName,
-    ].filter(Boolean).join(" ")).includes(query));
-  }, [visibleStudents, studentRegistryQuery]);
+    return visibleStudents
+      .map(student => ({ ...student, contactIssues: !student.phone.trim() ? ["missing_contact" as const]
+        : !normalizeUaPhone(student.phone) ? ["invalid_phone" as const] : [] }))
+      .filter(student => (!studentContactIssuesOnly || student.contactIssues.length > 0) &&
+        (!query || normalizedSearch([student.child, student.parent, student.phone, student.childPhone, student.groupName]
+          .filter(Boolean).join(" ")).includes(query)));
+  }, [visibleStudents, studentRegistryQuery, studentContactIssuesOnly]);
 
   const demoRegistryGroups = useMemo(() => {
     const query = normalizedSearch(groupRegistryQuery);
@@ -1003,30 +1025,43 @@ function App() {
   };
 
   const checkManualLeadDuplicates = async (): Promise<IntakeDuplicateMatch[]> => {
+    const requestId = ++duplicateRequest.current;
     if (!apiEnabled || !session) return [];
     const normalizedPhone = normalizeUaPhone(leadPhone);
     const normalizedChildPhone = leadChildPhone.trim() ? normalizeUaPhone(leadChildPhone) : null;
-    if (!normalizedPhone || !leadChildName.trim() || leadAge < 3 || leadAge > 25) {
+    if (!normalizedPhone) {
       setLeadDuplicateMatches([]);
+      setLeadDuplicateChecking(false);
       return [];
     }
     setLeadDuplicateChecking(true);
     try {
       const result = await checkIntakeDuplicates({
-        child_first_name: cleanSpaces(leadChildName),
-        child_age: leadAge,
+        child_first_name: !personNameError(leadChildName) ? cleanSpaces(leadChildName) : undefined,
+        child_age: leadAge !== "" && leadAge >= 3 && leadAge <= 25 ? leadAge : undefined,
         phone: normalizedPhone,
         child_phone: normalizedChildPhone,
       }, session);
-      setLeadDuplicateMatches(result.matches);
+      if (requestId === duplicateRequest.current) setLeadDuplicateMatches(result.matches);
       return result.matches;
     } catch {
-      setLeadDuplicateMatches([]);
+      if (requestId === duplicateRequest.current) setLeadDuplicateMatches([]);
       return [];
     } finally {
-      setLeadDuplicateChecking(false);
+      if (requestId === duplicateRequest.current) setLeadDuplicateChecking(false);
     }
   };
+
+  useEffect(() => {
+    if (!showLeadForm) return;
+    setLeadDuplicateMatches([]);
+    const timer = window.setTimeout(() => void checkManualLeadDuplicates(), 250);
+    return () => {
+      window.clearTimeout(timer);
+      duplicateRequest.current++;
+      setLeadDuplicateChecking(false);
+    };
+  }, [showLeadForm, leadChildName, leadChildPhone, leadPhone, leadAge, session?.organizationId]);
 
   const openDuplicateStudent = (match: IntakeDuplicateMatch) => {
     setShowLeadForm(false);
@@ -1064,7 +1099,7 @@ function App() {
           child_first_name: cleanSpaces(leadChildName),
           child_last_name: leadChildLastName.trim() ? cleanSpaces(leadChildLastName) : null,
           child_phone: normalizedChildPhone,
-          child_age: leadAge,
+          child_age: leadAge === "" ? null : leadAge,
           contact_name: cleanSpaces(leadContactName),
           phone: normalizedPhone,
           source: leadSource,
@@ -1077,6 +1112,7 @@ function App() {
         setLeadChildName("");
         setLeadChildLastName("");
         setLeadChildPhone("");
+        setLeadAge("");
         setLeadContactName("");
         setLeadPhone("");
         setLeadComment("");
@@ -1094,7 +1130,7 @@ function App() {
       lastName: leadChildLastName.trim() ? cleanSpaces(leadChildLastName) : undefined,
       child: [cleanSpaces(leadChildName), leadChildLastName.trim() ? cleanSpaces(leadChildLastName) : ""].filter(Boolean).join(" "),
       childPhone: normalizedChildPhone ? formatUaPhone(normalizedChildPhone) : undefined,
-      age: leadAge,
+      age: leadAge || 0,
       parent: cleanSpaces(leadContactName),
       phone: formatUaPhone(normalizedPhone),
       source: leadSource,
@@ -1431,6 +1467,24 @@ function App() {
     } finally {
       setLeadCommentSaving(false);
     }
+  };
+
+  const quickEditStudent = async (student: Lead, field: QuickField, value: string) => {
+    const clean = field === "contact_phone" ? formatUaPhone(value) : cleanSpaces(value);
+    if (apiEnabled) {
+      if (!session) throw new Error("Увійдіть у CRM повторно.");
+      await apiPatch(`/students/${student.id}/quick-details`, { field, value: clean }, session);
+    }
+    const apply = (items: Lead[]) => items.map(item => {
+      if (item.id !== student.id) return item;
+      if (field === "contact_phone") return { ...item, phone: clean };
+      const firstName = field === "first_name" ? clean : item.firstName ?? item.child.split(" ")[0];
+      const lastName = field === "last_name" ? clean : item.lastName;
+      return { ...item, firstName, lastName, child: [firstName, lastName].filter(Boolean).join(" ") };
+    });
+    setLeads(apply);
+    setStudentRegistryRows(apply);
+    setRegistryRefreshTick(tick => tick + 1);
   };
 
   const saveStudentDetails = async (updated: Lead) => {
@@ -2083,11 +2137,14 @@ function App() {
       ? journalLessons.find((lesson) => lesson.id === selectedLessonId) ?? attendanceAttentionLesson
       : lessons.find((lesson) => lesson.id === selectedLessonId) ?? nearestLesson;
   const lessonGroup = selectedLesson ? groups.find((group) => group.id === selectedLesson.groupId) : undefined;
-  const lessonStudents = lessonGroup
-    ? (lessonRoster
-        ? lessonRoster.map((student) => leads.find((lead) => lead.id === student.student_id)).filter((lead): lead is Lead => Boolean(lead))
-        : leads.filter((lead) => lessonGroup.members.includes(lead.id) && (studentStates[lead.id] ?? "Активний") === "Активний"))
-    : [];
+  const rosterReady = !apiEnabled || Boolean(lessonRoster && lessonRoster.lessonId === selectedLesson?.id);
+  const lessonStudents: Lead[] = apiEnabled
+    ? (rosterReady ? lessonRoster?.students ?? [] : []).map((student) =>
+        leads.find((lead) => lead.id === student.student_id) ?? {
+          id: student.student_id, child: [student.first_name, student.last_name].filter(Boolean).join(" "),
+          age: student.age ?? 0, parent: "", phone: "", source: "", status: "Зарахований",
+        })
+    : leads.filter((lead) => lessonGroup?.members.includes(lead.id) && (studentStates[lead.id] ?? "Активний") === "Активний");
   const focusedAttendanceStudent = focusedAttendanceStudentId ? leads.find((lead) => lead.id === focusedAttendanceStudentId) : undefined;
   const focusedAttendanceGroup = focusedAttendanceGroupId ? groups.find((group) => group.id === focusedAttendanceGroupId) : undefined;
   const focusedAttendanceRows = studentAttendanceHistory.filter((row) => !focusedAttendanceGroupId || row.group_id === focusedAttendanceGroupId);
@@ -2167,22 +2224,20 @@ function App() {
       return;
     }
     let cancelled = false;
-    setLessonRosterLoading(true);
-    loadGroupRoster(selectedLesson.groupId, session)
-      .then((rows) => {
-        if (!cancelled) setLessonRoster(rows);
+    const lessonId = selectedLesson.id;
+    setLessonRoster(null);
+    loadGroupRoster(selectedLesson.groupId, session, lessonId)
+      .then((students) => {
+        if (!cancelled) setLessonRoster({ lessonId, students });
       })
       .catch((error) => {
         if (!cancelled) {
           setLessonRoster(null);
           setWorkspaceError(error instanceof Error ? error.message : "Не вдалося завантажити список учнів групи.");
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLessonRosterLoading(false);
       });
     return () => { cancelled = true; };
-  }, [selectedLesson?.groupId, session?.accessToken, session?.organizationId]);
+  }, [selectedLesson?.id, selectedLesson?.groupId, session?.accessToken, session?.organizationId, weeklyScheduleRevision]);
 
   useEffect(() => {
     if (!apiEnabled || !session || !selectedLesson?.id) return;
@@ -3553,7 +3608,17 @@ function App() {
         </section>}
 
         {active === "Учні" && <StudentsView
+          key={`${session?.organizationId ?? "demo"}:${session?.user.id ?? "local"}`}
           students={registryStudents}
+          preferenceKey={`aerokids-student-columns:${session?.organizationId ?? "demo"}:${session?.user.id ?? "local"}`}
+          contactIssuesOnly={studentContactIssuesOnly}
+          onContactIssuesChange={setStudentContactIssuesOnly}
+          onQuickEdit={canManageStudents ? quickEditStudent : undefined}
+          onLoadContacts={canManageStudents && session ? id => apiGet<ContactChoice[]>(`/students/${id}/contact-choices`, session) : undefined}
+          onSetPrimary={canManageStudents && session ? async (id, contactId) => {
+            await apiPut(`/students/${id}/primary-contact/${contactId}`, null, session);
+            setRegistryRefreshTick(tick => tick + 1);
+          } : undefined}
           totalStudents={activeStudents.length}
           groupedStudents={activeStudents.filter((student) => studentGroup(student.id)).length}
           pausedStudents={Object.values(studentStates).filter((state) => state === "Пауза").length}
@@ -3660,7 +3725,7 @@ function App() {
             drafts.current.add(selectedLesson.id);
             setAttendanceConsume(all => ({...all,[selectedLesson.id]:{...all[selectedLesson.id],[id]:checked}}));
           }}
-          attendanceLoading={attendanceLoading || journalFailed}
+          attendanceLoading={attendanceLoading || journalFailed || !rosterReady}
           attendanceSaving={attendanceSaving}
           onPreviousDay={() => setAttendanceDayOffset((value) => value - 1)}
           onToday={() => setAttendanceDayOffset(0)}
@@ -3883,7 +3948,6 @@ function App() {
         setLeadSource={setLeadSource}
         setLeadComment={setLeadComment}
         onClose={() => { setShowLeadForm(false); setLeadDuplicateMatches([]); }}
-        onCheckDuplicates={checkManualLeadDuplicates}
         onOpenDuplicate={openDuplicateStudent}
         onCreate={createManualLead}
       />
@@ -3982,6 +4046,14 @@ function App() {
         onToggleCandidatePicker={() => { setShowGroupCandidatePicker((value) => !value); setGroupCandidateId(existingGroupCandidates[0]?.id ?? ""); }}
         onCloseCandidatePicker={() => { setShowGroupCandidatePicker(false); setGroupCandidateId(""); }}
         onAddCandidate={addCandidateToExistingGroup}
+        onSetWeeklySchedule={canManageStudents && session && selectedGroupId ? async (studentId, scheduleId) => {
+          const groupId = selectedGroupId;
+          await apiPut(`/groups/${groupId}/members/${studentId}/weekly-schedule`, { schedule_id: scheduleId }, session);
+          setWeeklyScheduleRevision(revision => revision + 1);
+          const detail = await loadGroupDetail(groupId, session);
+          setGroupDetail(current => current?.group.id === groupId ? detail : current);
+          if (canSeePayments) void refreshControl(session);
+        } : undefined}
         onOpenStudent={(studentId) => {
           setSelectedStudentId(studentId);
           closeGroupDetail();
