@@ -141,30 +141,227 @@ html[data-theme="light"] .kanbanNextAction.overdue :is(b, small) {
   }
 }
 
-/* Compact shared workspace header */
+/* Shared page header and section toolbars. Keep controls on one row when
+   space allows; wrap the controls instead of clipping them on narrow screens. */
 html .shell > main > header {
- display:flex!important; align-items:center!important; justify-content:space-between!important;
- gap:8px!important; padding:4px 10px!important; margin-bottom:8px!important;
- min-height:44px; box-sizing:border-box;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  padding: 4px 8px !important;
+  margin-bottom: 8px !important;
+  min-height: 44px;
+  box-sizing: border-box;
 }
-html .shell > main > header .headerTitleBar {flex:0 1 auto;min-width:0}
-html .shell > main > header .headerTitleBar > div:first-child {display:flex;align-items:center;gap:10px;min-width:0}
-html .shell > main > header .eyebrow {margin:0;font-size:10px;white-space:nowrap}
-html .shell > main > header h1 {margin:0!important;font-size:20px!important;line-height:1.2}
-html .shell > main > header .headerActions {display:flex!important;align-items:center!important;justify-content:flex-end!important;flex-wrap:nowrap!important;width:auto!important;flex:0 1 auto;min-width:0;gap:6px!important}
-html .shell > main > header .headerActions > :is(.primary,.search),
-html .shell > main > header .globalSearchTrigger,
-html .shell > main > header .globalSearchBar {min-height:34px!important;height:34px!important;padding-block:0!important}
-html .shell > main > header .headerPrimaryAction {flex:0 0 auto;width:auto;white-space:nowrap;margin-left:0!important}
-@media(max-width:1050px){html .shell > main > header .eyebrow{display:none!important}}
-@media(max-width:720px){
- html .shell > main > header{padding:4px 6px!important;gap:5px!important;flex-wrap:wrap}
- html .shell > main > header .headerTitleBar{flex:1 1 0;gap:4px!important}
- html .shell > main > header h1{font-size:18px!important;overflow-wrap:anywhere}
- html .shell > main > header .headerActions{gap:4px!important}
- html .shell > main > header .headerPrimaryAction{padding-inline:7px!important}
- html .shell > main > header .headerPrimaryAction span{font-size:11px}
- html .shell > main > header .headerActions:has(.globalSearchShell.open),
- html .shell > main > header .headerActions:has(.mobileOrgSwitcher.multiOrg){flex:1 1 100%;flex-wrap:wrap!important}
- html .shell > main > header .globalSearchShell.open{flex:1 1 100%!important;width:100%!important}
+html .shell > main > header .headerTitleBar {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html .shell > main > header .headerTitleBar > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html .shell > main > header .eyebrow {
+  margin: 0;
+  font-size: 10px;
+  white-space: nowrap;
+}
+html .shell > main > header h1 {
+  margin: 0 !important;
+  font-size: 20px !important;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+html .shell > main > header .headerActions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex-wrap: nowrap !important;
+  width: auto !important;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: 6px !important;
+}
+html .shell > main > header .headerActions > :is(.primary, .search),
+html .shell > main > header :is(.globalSearchTrigger, .globalSearchBar) {
+  min-height: 34px !important;
+  height: 34px !important;
+  padding-block: 0 !important;
+}
+html .shell > main > header .headerPrimaryAction {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+  margin-left: 0 !important;
+}
+@media (max-width: 1050px) {
+  html .shell > main > header .eyebrow { display: none !important; }
+}
+@media (max-width: 720px) {
+  html .shell > main > header { padding: 4px 6px !important; gap: 4px !important; }
+  html .shell > main > header .headerTitleBar { gap: 4px !important; }
+  html .shell > main > header .headerTitleBar > div:first-child { overflow-wrap: anywhere; }
+  html .shell > main > header h1 { font-size: 17px !important; }
+  html .shell > main > header .headerActions { gap: 4px !important; }
+  html .shell > main > header .headerPrimaryAction { padding-inline: 7px !important; }
+  html .shell > main > header .headerPrimaryAction span { font-size: 11px; }
+  html .shell > main > header .mobileTopIcons .iconButton {
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+  }
+  html .shell > main > header .globalSearchTrigger { height: 36px !important; }
+  /* Expanded search and multiple organizations need their own flexible row. */
+  html .shell > main > header:has(.globalSearchShell.open),
+  html .shell > main > header:has(.mobileOrgSwitcher.multiOrg) { flex-wrap: wrap; }
+  html .shell > main > header .headerActions:has(.globalSearchShell.open),
+  html .shell > main > header .headerActions:has(.mobileOrgSwitcher.multiOrg) {
+    flex: 1 1 100%;
+    flex-wrap: wrap !important;
+  }
+  html .shell > main > header .globalSearchShell.open {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+@media (max-width: 380px) {
+  html .shell > main > header .headerPrimaryAction { width: 36px; justify-content: center; padding-inline: 0 !important; }
+  html .shell > main > header .headerPrimaryAction span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Section titles and their actions share the same spacing as the page header.
+   Table column headings, dialogs and attendance marking controls remain separate. */
+html .shell > main :is(.panelHead, .todaySectionHead, .waitingSecondaryHead, .attendanceDayHead) {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center !important;
+  justify-content: space-between;
+  gap: 6px 10px !important;
+  margin-bottom: 8px !important;
+}
+html .shell > main :is(.panelHead, .todaySectionHead, .waitingSecondaryHead, .attendanceDayHead) > div:first-child {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+html .shell > main :is(.panelHead, .todaySectionHead, .waitingSecondaryHead, .attendanceDayHead) h2 {
+  margin: 0 !important;
+  font-size: 18px !important;
+  line-height: 1.25;
+}
+html .shell > main :is(.panelHead, .todaySectionHead, .waitingSecondaryHead, .attendanceDayHead) .eyebrow {
+  margin: 0;
+  font-size: 10px;
+}
+html .shell > main :is(.panelHead, .todaySectionHead) > :is(.primary, .search, .link),
+html .shell > main :is(.groupsHeadActions, .staffActions, .miniActions) > :is(.primary, .search, .link) {
+  min-height: 34px;
+  padding: 6px 10px !important;
+  white-space: nowrap;
+}
+html .shell > main :is(.groupsHeadActions, .staffActions, .miniActions, .leadControls) {
+  flex-wrap: wrap !important;
+  align-items: center;
+  gap: 6px !important;
+  width: auto;
+  max-width: 100%;
+  overflow: visible;
+}
+html .shell > main :is(.panelHead, .registryToolbar, .paymentRegistryControls) :is(.registrySearch, .candidateSelect, .leadSort) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+html .shell > main :is(.panelHead, .registryToolbar, .paymentRegistryControls) :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding-block: 5px;
+}
+html .shell > main .studentsPanel .studentRegistryHead {
+  justify-content: flex-start;
+}
+html .shell > main .studentRegistryHead .registryToolbar {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 auto;
+  width: auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px !important;
+  margin: 0;
+}
+html .shell > main .studentRegistryHead .filters {
+  display: flex;
+  flex-wrap: wrap !important;
+  width: auto;
+  gap: 4px;
+  overflow: visible;
+  padding: 0;
+}
+html .shell > main .paymentRegistryControls {
+  gap: 6px 10px;
+  margin-block: 8px;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+}
+html .shell > main .scheduleToolbar {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center !important;
+  gap: 6px 10px !important;
+  margin-bottom: 8px !important;
+}
+html .shell > main .scheduleToolbar > div:first-child { min-width: 0; }
+html .shell > main .scheduleToolbarActions {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto;
+  max-width: 100%;
+}
+html .shell > main .scheduleToolbarActions .scheduleGroupFilter,
+html .shell > main .scheduleToolbarActions .scheduleCreateTrigger,
+html .shell > main .scheduleToolbarActions .scheduleNav { width: auto; }
+html .shell > main .scheduleToolbarActions .scheduleGroupFilter { min-width: 0; }
+html .shell > main .scheduleToolbarActions .scheduleCreateTrigger {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+@media (max-width: 900px) {
+  html .shell > main .paymentRegistryControls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html .shell > main .paymentRegistryControls .registrySearch { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  html .shell > main :is(.panelHead, .todaySectionHead, .waitingSecondaryHead, .attendanceDayHead) h2 { font-size: 16px !important; }
+  html .shell > main :is(.panelHead, .todaySectionHead) .eyebrow { display: none; }
+  html .shell > main .groupsPrimary .groupsHeadActions { width: 100%; }
+  html .shell > main .groupsHeadActions .registrySearch { flex: 1 1 100%; width: auto; }
+  html .shell > main .groupsHeadActions .candidateSelect { flex: 1 1 auto; width: auto; }
+  html .shell > main .studentRegistryHead .registryToolbar { flex-basis: 100%; justify-content: flex-start; }
+  html .shell > main .studentRegistryHead .registrySearch { flex: 1 1 100%; }
+  html .shell > main .paymentRegistryControls :is(.candidateSelect, .registrySearch) { flex-wrap: wrap; }
+  html .shell > main .paymentRegistryControls :is(.candidateSelect select, .registrySearch input) { width: 100%; }
+  html .shell > main .scheduleToolbarActions { width: 100%; }
+  html .shell > main .scheduleToolbarActions .scheduleGroupFilter { flex: 1 1 110px; }
+  html .shell > main .scheduleToolbarActions .scheduleNav { flex: 1 1 145px; }
 }
