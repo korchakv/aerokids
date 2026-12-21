@@ -516,3 +516,32 @@ test("no-show follow-up and close actions open, save, and close correctly", asyn
   expect((await closed).ok()).toBeTruthy();
   await expect(drawer.locator(".closedLeadBox")).toContainText("Не відповідає");
 });
+
+test("shared headers stay compact and controls remain accessible", async ({ page }) => {
+  await login(page);
+  const header = page.locator(".shell > main > header");
+  for (const name of ["Дашборд", "Заявки", "Учні", "Групи", "Розклад", "Відвідування", "Оплати"]) {
+    await page.locator(".appNav").getByText(name, { exact: true }).click();
+    await expect(header.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect.poll(() => header.evaluate(el => {
+      const title = el.querySelector(".headerTitleBar")!.getBoundingClientRect();
+      const actions = el.querySelector(".headerActions")!.getBoundingClientRect();
+      return {
+        row: getComputedStyle(el).flexDirection,
+        aligned: Math.abs((title.top + title.height / 2) - (actions.top + actions.height / 2)) < 4,
+        fits: el.scrollWidth <= el.clientWidth + 2,
+        compact: el.getBoundingClientRect().height <= 64,
+      };
+    })).toEqual({ row: "row", aligned: true, fits: true, compact: true });
+  }
+  await header.getByRole("button", { name: "Пошук у CRM" }).click();
+  await expect(header.getByRole("textbox", { name: "Глобальний пошук" })).toBeVisible();
+  await header.getByRole("button", { name: "Закрити пошук" }).click();
+
+  await page.locator(".appNav").getByText("Учні", { exact: true }).click();
+  const studentHeader = page.locator(".studentRegistryHead");
+  await expect(studentHeader.getByPlaceholder("Ім’я або телефон")).toBeVisible();
+  await expect(studentHeader.getByRole("button", { name: "Помилки в контактах" })).toBeVisible();
+  await expect(studentHeader.locator(".registryToolbar")).toHaveCount(1);
+  await expect.poll(() => studentHeader.evaluate(el => getComputedStyle(el).flexDirection)).toBe("row");
+});

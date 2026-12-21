@@ -131,7 +131,7 @@ export function StudentsView(props: StudentsViewProps) {
   };
   return <section className="studentsLayout studentsGroupedLayout" data-testid="students-workspace">
     <article className="panel studentsPanel">
-      <div className="panelHead"><h2>Учні · {totalStudents}</h2></div>
+      <div className="panelHead studentRegistryHead"><h2>Учні · {totalStudents}</h2>
         <div className="registryToolbar"><label className="registrySearch"><span>Пошук</span><input value={query} onChange={e=>onQueryChange(e.target.value)} placeholder="Ім’я або телефон"/></label>
           <div className="filters">
             <button className={"chip "+(studentFilter==="all"?"active":"")} onClick={()=>onFilterChange("all")}>Усі</button>
@@ -139,14 +139,13 @@ export function StudentsView(props: StudentsViewProps) {
             <button className={"chip "+(studentFilter==="paused"?"active":"")} onClick={()=>onFilterChange("paused")}>Пауза</button>
             <button className={"chip "+(studentFilter==="archived"?"active":"")} onClick={()=>onFilterChange("archived")}>Архів</button>
           </div>
-        </div>
-      <div className="registryToolbar">
         <button type="button" className={"chip " + (contactIssuesOnly ? "active" : "")}
           aria-pressed={contactIssuesOnly} onClick={() => onContactIssuesChange(!contactIssuesOnly)}>Помилки в контактах</button>
         <ColumnPicker columns={columns} showBilling={showBilling} onChange={next => {
           setColumns(next);
           try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Preferences are usable for this session. */ }
         }} />
+        </div>
       </div>
       {(error || contactError) && <div className="registryError" role="alert">{error || contactError}</div>}
       <div className={loading?"registryLoading":""}>
