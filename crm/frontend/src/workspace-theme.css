@@ -140,3 +140,31 @@ html[data-theme="light"] .kanbanNextAction.overdue :is(b, small) {
     background: #172d44 !important;
   }
 }
+
+/* Compact shared workspace header */
+html .shell > main > header {
+ display:flex!important; align-items:center!important; justify-content:space-between!important;
+ gap:8px!important; padding:4px 10px!important; margin-bottom:8px!important;
+ min-height:44px; box-sizing:border-box;
+}
+html .shell > main > header .headerTitleBar {flex:0 1 auto;min-width:0}
+html .shell > main > header .headerTitleBar > div:first-child {display:flex;align-items:center;gap:10px;min-width:0}
+html .shell > main > header .eyebrow {margin:0;font-size:10px;white-space:nowrap}
+html .shell > main > header h1 {margin:0!important;font-size:20px!important;line-height:1.2}
+html .shell > main > header .headerActions {display:flex!important;align-items:center!important;justify-content:flex-end!important;flex-wrap:nowrap!important;width:auto!important;flex:0 1 auto;min-width:0;gap:6px!important}
+html .shell > main > header .headerActions > :is(.primary,.search),
+html .shell > main > header .globalSearchTrigger,
+html .shell > main > header .globalSearchBar {min-height:34px!important;height:34px!important;padding-block:0!important}
+html .shell > main > header .headerPrimaryAction {flex:0 0 auto;width:auto;white-space:nowrap;margin-left:0!important}
+@media(max-width:1050px){html .shell > main > header .eyebrow{display:none!important}}
+@media(max-width:720px){
+ html .shell > main > header{padding:4px 6px!important;gap:5px!important;flex-wrap:wrap}
+ html .shell > main > header .headerTitleBar{flex:1 1 0;gap:4px!important}
+ html .shell > main > header h1{font-size:18px!important;overflow-wrap:anywhere}
+ html .shell > main > header .headerActions{gap:4px!important}
+ html .shell > main > header .headerPrimaryAction{padding-inline:7px!important}
+ html .shell > main > header .headerPrimaryAction span{font-size:11px}
+ html .shell > main > header .headerActions:has(.globalSearchShell.open),
+ html .shell > main > header .headerActions:has(.mobileOrgSwitcher.multiOrg){flex:1 1 100%;flex-wrap:wrap!important}
+ html .shell > main > header .globalSearchShell.open{flex:1 1 100%!important;width:100%!important}
+}
