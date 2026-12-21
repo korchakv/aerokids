@@ -2,6 +2,10 @@ import { useLayoutEffect, useRef, type HTMLAttributes } from "react";
 
 type Props = HTMLAttributes<HTMLElement> & { as?: "div" | "aside" | "section" };
 
+function closeDialog(box: HTMLElement) {
+  box.querySelector<HTMLButtonElement>(".drawerClose, .groupBackButton, button[aria-label^='Закрити']")?.click();
+}
+
 // Preserve the existing overlay and closing rules, including nested forms.
 export function DialogSurface({ as: Tag = "div", children, ...props }: Props) {
   const surface = useRef<HTMLElement | null>(null);
@@ -11,7 +15,16 @@ export function DialogSurface({ as: Tag = "div", children, ...props }: Props) {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     if (!box.contains(opener)) box.focus({ preventScroll: true });
+    // Changing steps can unmount the focused button, leaving focus on the body.
+    const recoverFocus = (event: KeyboardEvent) => {
+      if (event.target !== document.body || (event.key !== "Escape" && event.key !== "Tab")) return;
+      if (Array.from(document.querySelectorAll('[role="dialog"],dialog[open]')).at(-1) !== box) return;
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) closeDialog(box);
+      else if (event.key === "Tab") box.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", recoverFocus);
     return () => {
+      document.removeEventListener("keydown", recoverFocus);
       document.body.style.overflow = previousOverflow;
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
@@ -23,8 +36,7 @@ export function DialogSurface({ as: Tag = "div", children, ...props }: Props) {
       if ((event.target as HTMLElement).closest('[role="dialog"]') !== box) return;
       if (event.key === "Escape") {
         event.stopPropagation();
-        const close = box.querySelector<HTMLButtonElement>(".drawerClose, .groupBackButton, button[aria-label^='Закрити']");
-        close?.click();
+        closeDialog(box);
       } else if (event.key === "Tab") {
         const items = Array.from(box.querySelectorAll<HTMLElement>(
           "button, input, select, textarea, a[href], summary, [tabindex]"

@@ -566,7 +566,10 @@ test("compact navigation and dialogs work with keyboard and touch", async ({ pag
   await expect(page.locator(".headerPrimaryAction")).toHaveCount(0);
   await expect(page.locator(".shell > main > header h1")).toHaveText("Оплати");
   await page.getByRole("button", { name: "Нарахування", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Нове нарахування" })).toBeVisible();
+  const billing = page.getByRole("dialog", { name: "Нове нарахування" });
+  await expect(billing).toBeVisible();
+  // Simulate a workflow step unmounting the button that held focus.
+  await billing.evaluate(el => (el.ownerDocument.activeElement as HTMLElement)?.blur());
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
 });

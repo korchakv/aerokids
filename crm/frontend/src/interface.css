@@ -90,9 +90,14 @@ html .shell .paymentActions {display:flex;align-items:center;gap:6px;flex-wrap:w
 html .shell .paymentMore {max-width:100%}
 html .shell .paymentMore[open] {flex:1 0 100%;border-top:1px solid var(--ak-border)}
 html .shell .paymentMore>div {display:flex;gap:4px 12px;flex-wrap:wrap}
-html .shell .paymentMore button.link {text-align:left;white-space:normal;max-width:100%}
+html .shell .paymentRow .paymentActions button.link {padding:7px 10px!important;text-align:left;white-space:normal;max-width:100%;overflow-wrap:anywhere}
 html .shell .todayIntro h2 {font-size:18px}
 html .shell .todayIntro h2:first-letter {text-transform:uppercase}
+@media(min-width:721px) {
+ html .shell .appSidebar {padding-inline:10px!important}
+ html .shell .appSidebar .appNav {grid-template-columns:minmax(0,1fr)}
+ html .shell .appSidebar .appNav button {grid-template-columns:18px minmax(0,1fr)!important;gap:6px!important;padding-inline:7px!important}
+}
 html .shell .appSidebar .appNav .navMore {display:none!important}
 html .shell .appSidebar .appNav .navLabel {font-size:13px!important}
 html .shell .sidebarOrgSwitcher:not(:has(select)) {padding:0!important;background:transparent!important;box-shadow:none!important;border:0!important}
@@ -133,6 +138,9 @@ html .shell .navSignOut {margin-top:14px;width:100%;justify-content:center}
  html .shell .paymentStats small {font-size:11px}
 }
 @media(max-width:360px) {
+ html .shell .drawer.studentDrawer .studentHero {padding-right:0;margin-top:16px;gap:8px}
+ html .shell .drawer.studentDrawer .studentHero h2 {font-size:18px}
+ html .shell .drawer.studentDrawer .studentHero>span {width:42px;height:42px;flex:0 0 42px}
  html .shell dialog.navDialog .navSheet button {padding:6px!important;gap:5px;font-size:12px}
  html .shell .appSidebar .appNav .navLabel {font-size:10px!important}
 }
