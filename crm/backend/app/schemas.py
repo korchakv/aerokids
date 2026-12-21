@@ -745,6 +745,7 @@ class StudentAttendanceHistoryItem(BaseModel):
 
 
 class GroupRosterStudent(BaseModel):
+    booking_kind: str | None = None
     student_id: UUID
     first_name: str
     last_name: str | None

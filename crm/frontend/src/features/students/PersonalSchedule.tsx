@@ -127,6 +127,7 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
             <option value="1">Раз на тиждень</option><option value="2">Двічі на тиждень</option>
           </select></label></div>
         {tariff}
+        {data.plan_id && plan && data.plan_id !== plan && <small role="alert">Вибрано інший тариф. Перевірте залишок попереднього пакета. Його заняття не переносяться на новий тариф.</small>}
         <div className="psActions">{["Постійний","Гнучкий"].map((label,i)=><button key={label} type="button" className={flexible===!!i?"primary":"search"}
           aria-pressed={flexible===!!i} onClick={()=>flex(!!i)}>{label}</button>)}</div>
         {flexible ? <small>Вибирайте конкретні заняття щотижня через «Разовий запис». Постійне місце не резервується.</small> : <>

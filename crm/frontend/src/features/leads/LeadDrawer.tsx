@@ -443,6 +443,7 @@ export function LeadDrawer(props: LeadDrawerProps) {
           {leadEnrollmentOpen && <div id="lead-enrollment-workflow" data-testid="lead-enrollment-workflow" className="workflowBox leadWorkflowBox leadDirectEnrollmentStep">
             <div className="workflowHead"><h3>Зарахувати учня</h3><button onClick={() => { setLeadEnrollmentOpen(false); setLeadEnrollmentGroupId(""); }}>×</button></div>
             {props.personalSchedule}
+            {props.personalSchedule && <div className="enrollmentOr"><span>або зарахувати без вибору годин</span></div>}
             <p className="softPreferenceHint">Учень може навчатися в групі або окремо. Група та локація не є обов’язковими.</p>
             <label>Група<select value={leadEnrollmentGroupId} onChange={(e) => setLeadEnrollmentGroupId(e.target.value)}>
               <option value="">Оберіть групу</option>

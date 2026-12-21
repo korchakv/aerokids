@@ -884,6 +884,8 @@ def return_student_to_waiting(
         enrollment.status = EnrollmentStatus.FINISHED
         enrollment.ended_at = today
 
+    from app.services.personal_schedule import release_future_bookings
+    release_future_bookings(db, org_id, student.id, actor_user_id)
     student.crm_status = CrmStatus.WAITING_FOR_GROUP
     student.student_status = StudentStatus.PROSPECT
     student.next_contact_at = None
@@ -1008,7 +1010,13 @@ def historical_roster(
         Student.organization_id == org_id,
         Student.id.in_(ids),
     ).order_by(Student.first_name, Student.last_name)))
+    from app.models.core import LessonBooking
+    bookings = {b.student_id: "moved" if b.source_id else "single" for b in db.scalars(
+        select(LessonBooking).where(LessonBooking.organization_id == org_id,
+            LessonBooking.session_id == lesson.id, LessonBooking.included.is_(True))
+    )} if lesson else {}
     return [{
+        "booking_kind": bookings.get(row.id),
         "student_id": row.id,
         "first_name": row.first_name,
         "last_name": row.last_name,

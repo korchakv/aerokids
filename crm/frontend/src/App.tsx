@@ -2139,10 +2139,10 @@ function App() {
   const rosterReady = !apiEnabled || Boolean(lessonRoster && lessonRoster.lessonId === selectedLesson?.id);
   const lessonStudents: Lead[] = apiEnabled
     ? (rosterReady ? lessonRoster?.students ?? [] : []).map((student) =>
-        leads.find((lead) => lead.id === student.student_id) ?? {
+        ({ bookingKind: student.booking_kind, ...(leads.find((lead) => lead.id === student.student_id) ?? {
           id: student.student_id, child: [student.first_name, student.last_name].filter(Boolean).join(" "),
           age: student.age ?? 0, parent: "", phone: "", source: "", status: "Зарахований",
-        })
+        }) }))
     : leads.filter((lead) => lessonGroup?.members.includes(lead.id) && (studentStates[lead.id] ?? "Активний") === "Активний");
   const focusedAttendanceStudent = focusedAttendanceStudentId ? leads.find((lead) => lead.id === focusedAttendanceStudentId) : undefined;
   const focusedAttendanceGroup = focusedAttendanceGroupId ? groups.find((group) => group.id === focusedAttendanceGroupId) : undefined;
@@ -2432,7 +2432,7 @@ function App() {
             student_id: student.id,
             status: lessonMarks[student.id],
             note: attendanceNotes[selectedLesson.id]?.[student.id]?.trim() || null,
-            consume_lesson: lessonMarks[student.id] === "absent" ? (attendanceConsume[selectedLesson.id]?.[student.id] ?? false) : null,
+            consume_lesson: student.bookingKind !== "moved" && lessonMarks[student.id] === "absent" ? (attendanceConsume[selectedLesson.id]?.[student.id] ?? false) : null,
           })),
         }, session);
         drafts.current.delete(selectedLesson.id);

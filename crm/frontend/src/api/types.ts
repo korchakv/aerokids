@@ -385,6 +385,7 @@ export type ApiStudentAttendanceHistoryItem = {
 };
 
 export type ApiGroupRosterStudent = {
+  booking_kind?: "moved" | "single" | null;
   student_id: string;
   first_name: string;
   last_name: string | null;

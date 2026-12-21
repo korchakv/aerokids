@@ -256,7 +256,9 @@ class Calendar:
             plans=[dict(id=p.id, name=p.name, count=p.lessons_included) for p in plans],
             plan_id=active.plan_id if active else next((p.plan_id for p in packs if p.plan_id in {x.id for x in plans}),None),
             mode=active.mode if active else None, frequency=active.frequency if active else None,
-            selected=[s["id"] for s in active.slots] if active else [
+            selected=[slot.id for slot in self.slots.values() if any(
+                s["group"] == str(slot.group_id) and s["weekday"] == slot.weekday
+                and s["time"] == slot.start_time.strftime("%H:%M") for s in active.slots)] if active else [
                 slot.id for slot in self.slots.values() if self.regular(slot.group_id,
                     datetime.combine(self.start+timedelta(days=(slot.weekday-self.start.weekday())%7),slot.start_time,self.zone), self.sid)],
             suggestions=[[a["id"],b["id"]] for a,b in pairs[:3]], singles=[s["id"] for s in valid[:3]],
@@ -509,3 +511,19 @@ def protect_session(db, org, lesson, local):
         latest[rule.student_id] = rule
     if any(matches(rule, lesson.group_id, local) for rule in latest.values()):
         raise HTTPException(409, "Цей час вибрано у графіку учня. Спочатку змініть графік учня")
+
+
+def release_future_bookings(db, org, sid, actor):
+    """Release unmarked future seats when a pupil leaves, preserving past exceptions."""
+    future = list(db.scalars(select(LessonBooking)
+        .join(LessonSession, LessonSession.id == LessonBooking.session_id)
+        .where(LessonBooking.organization_id == org, LessonBooking.student_id == sid,
+            LessonSession.organization_id == org, LessonSession.status == LessonStatus.SCHEDULED,
+            LessonSession.starts_at > datetime.now(timezone.utc),
+            ~select(Attendance.id).where(Attendance.organization_id == org, Attendance.student_id == sid,
+                Attendance.session_id == LessonBooking.session_id).exists())))
+    if future:
+        crm.record_audit(db, org, "student", sid, "schedule.booking_cancelled",
+            {"sessions": [str(b.session_id) for b in future]}, actor)
+        for booking in future:
+            db.delete(booking)

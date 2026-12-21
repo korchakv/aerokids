@@ -113,3 +113,32 @@ def test_one_off_uses_only_one_seat_and_blocks_full_group_enrollment(client):
     s.post("/enrollments", student_id=last, group_id=s.other)
     assert s.reserve(b["id"], a["id"]).status_code == 409
     assert s.sid in roster(s,a)
+
+
+def test_paid_first_visit_moved_earlier_and_absence_correction(client):
+    s = setup_calendar(client, 2)
+    assert s.change([s.slots[2]]).status_code == 204
+    a, b, c = s.visits()[:3]
+    s.pay(s.charge())
+    assert s.reserve(b["id"], c["id"]).status_code == 204
+    assert s.get(f"/groups/{s.other}/roster?lesson_id={b['id']}")[0]["booking_kind"] == "moved"
+    no_show = s.mark(b["id"], "absent", consume=True)
+    assert not no_show["consume_lesson"] and not no_show["pending_unit"]
+    assert s.balance() == 2
+    present = s.mark(b["id"])
+    assert present["consume_lesson"] and not present["pending_unit"]
+    assert s.balance() == 1
+    s.mark(b["id"], "excused")
+    assert s.balance() == 2
+
+
+def test_flexible_student_returned_to_waiting_releases_unmarked_seats(client):
+    s = setup_calendar(client)
+    assert s.change([]).status_code == 204
+    a, b = s.visits()[:2]
+    assert s.reserve(a["id"]).status_code == 204
+    assert s.reserve(b["id"]).status_code == 204
+    s.mark(a["id"])
+    assert client.post(s.url+"/return-to-waiting", headers=s.headers).is_success
+    assert s.sid in roster(s,a)
+    assert s.sid not in roster(s,b)

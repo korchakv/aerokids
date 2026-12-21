@@ -19,6 +19,7 @@ export const leadKanbanColumns: Array<{ id: LeadKanbanColumnId; title: string; h
   { id: "closed", title: "Закриті", hint: "Відмова / неактуально" },
 ];
 export type Lead = {
+  bookingKind?: "moved" | "single" | null;
   id: EntityId;
   createdAt?: string;
   firstName?: string;

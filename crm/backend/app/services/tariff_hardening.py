@@ -85,11 +85,20 @@ def effective_plan(db: Session, org_id: UUID, subscription: StudentSubscription,
 def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_date, group_id: UUID | None, session_id=None):
     from app.services.personal_schedule import tariff_for
     shared = tariff_for(db, org_id, student_id, lesson_date, session_id) if group_id else None
+    # A paid first visit can be moved before the pack's original start.
+    # Limit eligibility to that specific visit and its original start date.
+    latest_start = lesson_date
+    if shared and session_id:
+        from app.models.core import LessonBooking, LessonSession
+        booking = db.get(LessonBooking, (student_id, session_id))
+        if booking and booking.organization_id == org_id and booking.source_id:
+            source = crm.scoped_get(db, LessonSession, org_id, booking.source_id)
+            latest_start = max(lesson_date, hardening.group_lesson_date(db, org_id, source))
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
         StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
-        StudentSubscription.starts_on <= lesson_date,
+        StudentSubscription.starts_on <= latest_start,
     ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)))
     for subscription in rows:
         if group_id is None and subscription.group_id is not None:
@@ -104,7 +113,9 @@ def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_da
         included = subscription.lessons_included if subscription.lessons_included is not None else template.lessons_included
         if included is not None and hardening._subscription_used_units(db, org_id, subscription.id) >= included:
             continue
-        if not plan.allow_debt:
+        if subscription.starts_on > lesson_date and subscription.starts_on != latest_start:
+            continue
+        if not plan.allow_debt or subscription.starts_on > lesson_date:
             payment = db.scalar(select(Payment).where(
                 Payment.organization_id == org_id,
                 Payment.subscription_id == subscription.id,
