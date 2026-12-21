@@ -709,6 +709,9 @@ def update_student_lifecycle_hardened(
         )):
             enrollment.status = EnrollmentStatus.ACTIVE
     elif data.student_status == StudentStatus.ARCHIVED:
+        from app.services.personal_schedule import release_future_bookings
+        db.refresh(student, with_for_update=True)
+        release_future_bookings(db, access.organization_id, student.id, access.user_id)
         student.student_status = StudentStatus.ARCHIVED
         for enrollment in db.scalars(select(Enrollment).where(
             Enrollment.organization_id == access.organization_id,

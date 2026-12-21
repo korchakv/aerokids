@@ -302,6 +302,7 @@ function StudentWeeklySchedule({ member, slots, onSave }: {
     ? "Усі заняття групи"
     : `Раз на тиждень · ${SCHEDULE_DAY_NAMES[member.weekly_weekday]}, ${member.weekly_start_time?.slice(0, 5)}`;
 
+  if (member.personal_slots) return <small>{member.personal_slots.map(s => SCHEDULE_DAY_NAMES[s.weekday] + " " + s.time + " · " + s.name).join(" / ") || "Гнучкий графік"}</small>;
   if (!onSave) return member.weekly_weekday == null ? null : <small>{label}</small>;
   return <details className="entryTools">
     <summary>{label}</summary>

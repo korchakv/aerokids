@@ -792,6 +792,7 @@ def paginate_student_overview(
             }
 
         from app.services.lesson_control import paid_units
+        upcoming_dates = None
         pending_visits = {sid: count for _, _, sid, count in billing_rows}
         for item in items:
             student_id = item["student_id"]
@@ -871,22 +872,10 @@ def paginate_student_overview(
             # calendar end date or an arbitrary invoice deadline.
             next_due_date = None
             if total_remaining_lessons == 1:
-                next_session = db.scalar(
-                    select(LessonSession.starts_at)
-                    .join(Enrollment, Enrollment.group_id == LessonSession.group_id)
-                    .where(
-                        Enrollment.organization_id == org_id,
-                        Enrollment.student_id == student_id,
-                        Enrollment.status == EnrollmentStatus.ACTIVE,
-                        LessonSession.organization_id == org_id,
-                        LessonSession.status == LessonStatus.SCHEDULED,
-                        LessonSession.starts_at > datetime.now(timezone.utc),
-                    )
-                    .order_by(LessonSession.starts_at.asc())
-                    .limit(1)
-                )
-                if next_session is not None:
-                    next_due_date = next_session.astimezone(ZoneInfo(rows[0].organization_timezone or "Europe/Kyiv")).date()
+                if upcoming_dates is None:
+                    from app.services.personal_schedule import next_dates
+                    upcoming_dates = next_dates(db, org_id, student_ids, today, upcoming=True, include_legacy=True)
+                next_due_date = upcoming_dates.get(student_id)
             if selected is None:
                 item["billing"] = {
                     "paid_lessons": None,

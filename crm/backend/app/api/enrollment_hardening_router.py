@@ -62,3 +62,37 @@ def set_weekly_schedule(
     weekly_attendance.set_schedule(
         db, access.organization_id, group_id, student_id, data.schedule_id, access.user_id,
     )
+
+
+from datetime import date
+from app.services import personal_schedule as personal
+
+
+def _planner(access: OrgAccess = Depends(_require_students), db: Session = Depends(get_db)):
+    if hardening.strict_group_ids_for_user(db, access.organization_id, access.user_id, access.role) is not None:
+        raise HTTPException(403, "Потрібен доступ до всіх груп")
+    return access
+
+
+@router.get("/students/{student_id}/schedule-options")
+def options(student_id: UUID, effective_on: date | None = None, access: OrgAccess = Depends(_planner),
+            db: Session = Depends(get_db)):
+    return personal.Calendar(db, access.organization_id, student_id, effective_on).options(db)
+
+
+@router.put("/students/{student_id}/personal-schedule", status_code=204)
+def change_pattern(student_id: UUID, data: personal.Pattern, access: OrgAccess = Depends(_planner),
+                   db: Session = Depends(get_db)):
+    personal.save(db, access.organization_id, student_id, data, access.user_id)
+
+
+@router.post("/students/{student_id}/bookings", status_code=204)
+def book(student_id: UUID, data: personal.Reservation, access: OrgAccess = Depends(_planner),
+         db: Session = Depends(get_db)):
+    personal.reserve(db, access.organization_id, student_id, data, access.user_id)
+
+
+@router.delete("/students/{student_id}/bookings/{session_id}", status_code=204)
+def undo_booking(student_id: UUID, session_id: UUID, access: OrgAccess = Depends(_planner),
+                 db: Session = Depends(get_db)):
+    personal.cancel(db, access.organization_id, student_id, session_id, access.user_id)

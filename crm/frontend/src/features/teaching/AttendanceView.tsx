@@ -222,16 +222,16 @@ export function AttendanceView({
             {lessonStudents.map((student) => {
               const value = attendance[selectedLesson.id]?.[student.id];
               const balance = balances[student.id] ?? 0;
-              const debit = value === "present" || (value === "absent" && consumption[selectedLesson.id]?.[student.id]);
+              const debit = value === "present" || (student.bookingKind !== "moved" && value === "absent" && consumption[selectedLesson.id]?.[student.id]);
               const projected = balance + Number(!!originalUnits[selectedLesson.id]?.[student.id]) - Number(!!debit);
               return <div id={"attendance-student-" + student.id} className={"attendanceRow " + (!value ? "unmarked " : "") + (focusedAttendanceStudentId === student.id ? "focusedStudent" : "")} key={student.id}>
-                <span className="studentIdentity"><i>{student.child[0]}</i><b>{student.child}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small>{value && <small>Прогноз · {student.id in balances ? balance + " → " + projected : debit ? "−1 заняття" : "без списання"}</small>}</b>{!value && <em className="unmarkedBadge">Не відмічено</em>}</span>
+                <span className="studentIdentity"><i>{student.child[0]}</i><b>{student.child}{student.bookingKind && <small>{student.bookingKind === "moved" ? "Перенесено · списання за присутність" : "Разовий запис"}</small>}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small>{value && <small>Прогноз · {student.id in balances ? balance + " → " + projected : debit ? "−1 заняття" : "без списання"}</small>}</b>{!value && <em className="unmarkedBadge">Не відмічено</em>}</span>
                 <div className="attendanceButtons">
                   <button className={value === "present" ? "active present" : ""} onClick={() => onMarkAttendance(student.id, "present")}>✓ Є</button>
                   <button className={value === "absent" ? "active absent" : ""} onClick={() => onMarkAttendance(student.id, "absent")}>Нема</button>
                   <button className={value === "excused" ? "active excused" : ""} onClick={() => onMarkAttendance(student.id, "excused")}>Поважна причина</button>
                 </div>
-                {value === "absent" && <label><input type="checkbox" checked={!!consumption[selectedLesson.id]?.[student.id]} onChange={e=>onConsume(student.id,e.target.checked)}/> Списати заняття</label>}
+                {student.bookingKind !== "moved" && value === "absent" && <label><input type="checkbox" checked={!!consumption[selectedLesson.id]?.[student.id]} onChange={e=>onConsume(student.id,e.target.checked)}/> Списати заняття</label>}
                 {(value === "absent" || value === "excused") && <input className="attendanceReasonInput" value={attendanceNotes[selectedLesson.id]?.[student.id] ?? ""} onChange={(event) => onAttendanceNoteChange(student.id, event.target.value)} maxLength={300} placeholder={value === "excused" ? "Причина / коментар (за потреби)" : "Причина відсутності (за потреби)"} />}
               </div>;
             })}
@@ -255,7 +255,7 @@ export function AttendanceView({
               const value = attendance[selectedLesson.id]?.[student.id];
               const note = attendanceNotes[selectedLesson.id]?.[student.id]?.trim();
               return <div id={"attendance-student-" + student.id} className={"lessonProtocolRow " + (focusedAttendanceStudentId === student.id ? "focusedStudent" : "")} key={student.id}>
-                <span className="protocolStudent"><i>{student.child[0]}</i><b>{student.child}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small></b></span>
+                <span className="protocolStudent"><i>{student.child[0]}</i><b>{student.child}{student.bookingKind && <small>{student.bookingKind === "moved" ? "Перенесено · списання за присутність" : "Разовий запис"}</small>}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small></b></span>
                 <span><b className={"protocolStatus " + (value ?? "unmarked")}>{attendanceStatusLabel(value)}</b></span>
                 <span className="protocolNote">{note || "—"}</span>
               </div>;

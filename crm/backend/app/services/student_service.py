@@ -98,6 +98,11 @@ def delete_student(
             detail="У цього учня вже є завершене пробне заняття. Щоб не втратити історію, видалити його не можна — використайте «Архів».",
         )
 
+    from app.models.core import PersonalSchedule, LessonBooking
+    for model in (PersonalSchedule, LessonBooking):
+        if db.scalar(select(model.student_id).where(model.organization_id == org_id,
+                model.student_id == student.id).limit(1)):
+            raise HTTPException(409, "Є історія графіка учня. Скористайтеся архівом")
     protected_history_checks = (
         (LeadComment, "Є історія коментарів заявки."),
         (Attendance, "Є відмітки відвідування."),

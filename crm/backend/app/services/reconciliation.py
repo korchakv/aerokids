@@ -94,10 +94,14 @@ def _create_group_renewal(
     ))
     if existing is not None:
         return
+    from app.services.personal_schedule import tariff_for
+    shared = subscription.group_id and tariff_for(db, org_id, subscription.student_id,
+        hardening.group_lesson_date(db, org_id, session), session.id) == subscription.plan_id
     existing_successor = db.scalar(select(StudentSubscription.id).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == subscription.student_id,
-        StudentSubscription.group_id == subscription.group_id,
+        ((StudentSubscription.group_id.is_not(None)) & (StudentSubscription.plan_id == subscription.plan_id))
+        if shared else StudentSubscription.group_id == subscription.group_id,
         StudentSubscription.starts_on > subscription.starts_on,
         StudentSubscription.status != SubscriptionStatus.CANCELLED,
     ).limit(1))
@@ -221,8 +225,15 @@ def allocate(db, org, lesson, mark, actor):
     if not d:
         d = _upsert_decision(db, org, lesson.id, mark.student_id, None, actor)
     d.pending_unit = False
+    if mark.status == AttendanceStatus.ABSENT:
+        from app.models.core import LessonBooking
+        booking = db.get(LessonBooking, (mark.student_id, lesson.id))
+        if booking and booking.source_id and booking.organization_id == org:
+            d.consume_lesson = False
+            db.flush()
+            return
     eligible = hardening._eligible_subscription(db, org, mark.student_id,
-        hardening.group_lesson_date(db, org, lesson), lesson.group_id)
+        hardening.group_lesson_date(db, org, lesson), lesson.group_id, lesson.id)
     if not eligible:
         d.pending_unit = mark.status == AttendanceStatus.PRESENT or (
             mark.status == AttendanceStatus.ABSENT and d.consume_lesson is True)

@@ -745,6 +745,7 @@ class StudentAttendanceHistoryItem(BaseModel):
 
 
 class GroupRosterStudent(BaseModel):
+    booking_kind: str | None = None
     student_id: UUID
     first_name: str
     last_name: str | None
@@ -1000,6 +1001,7 @@ class GroupMemberDetail(BaseModel):
     contact_phone: str | None
     enrollment_started_at: date
     enrollment_status: EnrollmentStatus
+    personal_slots: list[dict] | None = None
     weekly_weekday: int | None = None
     weekly_start_time: time | None = None
     attendance: GroupMemberAttendanceSummary

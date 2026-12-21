@@ -88,6 +88,10 @@ def _next_start(db: Session, org_id: UUID, subscription: StudentSubscription, no
 def _has_learning_relationship(db: Session, org_id: UUID, subscription: StudentSubscription) -> bool:
     if subscription.group_id is None:
         return True
+    from app.services.personal_schedule import pattern_on
+    schedule = pattern_on(db, org_id, subscription.student_id, hardening.organization_today(db, org_id))
+    if schedule:
+        return schedule.plan_id == subscription.plan_id
     return db.scalar(select(Enrollment.id).where(
         Enrollment.organization_id == org_id,
         Enrollment.student_id == subscription.student_id,
@@ -206,10 +210,13 @@ def run_renewals(
             if existing_child is not None:
                 current = existing_child
                 continue
+            from app.services.personal_schedule import tariff_for
+            shared = current.group_id and tariff_for(db, org_id, current.student_id, hardening.organization_today(db, org_id)) == current.plan_id
             existing_successor = db.scalar(select(StudentSubscription).where(
                 StudentSubscription.organization_id == org_id,
                 StudentSubscription.student_id == current.student_id,
-                StudentSubscription.group_id == current.group_id,
+                ((StudentSubscription.group_id.is_not(None)) & (StudentSubscription.plan_id == current.plan_id))
+                if shared else StudentSubscription.group_id == current.group_id,
                 StudentSubscription.starts_on > current.starts_on,
                 StudentSubscription.status != SubscriptionStatus.CANCELLED,
             ).order_by(StudentSubscription.starts_on, StudentSubscription.created_at).limit(1))

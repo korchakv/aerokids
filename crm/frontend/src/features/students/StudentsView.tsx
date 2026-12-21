@@ -237,6 +237,7 @@ function StudentDetailsEditor({ student, onSave, onClose }: { student: Lead; onS
 }
 
 type StudentDrawerProps = {
+  personalSchedule?: React.ReactNode;
   student: Lead | null;
   currentGroup: GroupItem | undefined;
   studentState: StudentLifecycleLabel;
@@ -262,6 +263,7 @@ type StudentDrawerProps = {
 };
 
 export function StudentDrawer({
+  personalSchedule,
   student,
   currentGroup,
   studentState,
@@ -297,7 +299,7 @@ export function StudentDrawer({
         <div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><h2>{student.child}</h2>{canManageStudents && <button className="leadEditIcon" type="button" aria-label="Редагувати дані дитини та батьків" title="Редагувати дані дитини та батьків" onClick={() => setEditing(true)}><UiIcon name="edit" size={16} /></button>}</div><p>{student.age} років · {student.status === "Очікує групу" ? "Очікує групу" : studentState}</p></div>
       </div>
       <div className="studentInfoGrid">
-        <div><span>Група</span><b>{currentGroup?.name ?? "Без групи"}</b><small>{currentGroup?.schedule ?? "Розклад не задано"}</small></div>
+        <div><span>Групи</span><b>{groups.filter(g=>g.members.includes(student.id)).map(g=>g.name).join(", ") || currentGroup?.name || "Без групи"}</b></div>
         <div><span>Локація</span><b>{currentGroup?.location ?? "Без локації"}</b></div>
       </div>
       <div className="contactCard"><span>Контакт</span><b>{student.parent}</b><a href={"tel:" + student.phone.replace(/\s/g, "")}>{student.phone}</a></div>
@@ -331,14 +333,14 @@ export function StudentDrawer({
           <small>«Повернути в роботу» переводить учня в очікування групи та прибирає з бази зарахованих.</small>
         </div>
 
-        <div className="studentSection">
+        {personalSchedule ?? <div className="studentSection">
           <h3>{currentGroup ? "Перевести в іншу групу" : "Додати до групи"}</h3>
           <select className="transferSelect" value={transferGroupId ?? ""} onChange={(e) => onTransferGroupChange(e.target.value || null)}>
             <option value="">Оберіть групу</option>
             {groups.map((group) => <option value={group.id} key={group.id}>{group.name} · {group.members.length}/{group.capacity}</option>)}
           </select>
           <button className="primary full" disabled={transferGroupId === null || transferGroupId === currentGroup?.id} onClick={onTransfer}>{currentGroup ? "Перевести учня" : "Додати учня до групи"}</button>
-        </div>
+        </div>}
       </>}
 
       {canDeleteStudents && <div className="recordDangerZone">

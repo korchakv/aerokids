@@ -316,6 +316,7 @@ export type ApiGroupMemberDetail = {
   contact_phone: string | null;
   enrollment_started_at: string;
   enrollment_status: "active" | "paused" | "finished";
+  personal_slots?: { weekday: number; time: string; name: string }[] | null;
   weekly_weekday: number | null;
   weekly_start_time: string | null;
   attendance: {
@@ -384,6 +385,7 @@ export type ApiStudentAttendanceHistoryItem = {
 };
 
 export type ApiGroupRosterStudent = {
+  booking_kind?: "moved" | "single" | null;
   student_id: string;
   first_name: string;
   last_name: string | null;

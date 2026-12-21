@@ -1,0 +1,20 @@
+.personalSchedule { margin: 12px 0; padding: 12px; border: 1px solid var(--ak-border); border-radius: 12px; background: var(--ak-surface); color: var(--ak-text); font-size: 13px; }
+.personalSchedule fieldset, .personalSchedule .psSummary { display: grid; min-inline-size: 0; grid-template-columns: minmax(0, 1fr); gap: 9px; border: 0; padding: 0; margin: 0; }
+.personalSchedule .psSummary { gap: 4px; }
+.personalSchedule .psHeading, .personalSchedule .psVisit, .personalSchedule label.psSlot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.personalSchedule .psHeading { margin-bottom: 8px; }
+.personalSchedule .psHeading h3 { margin: 0; font-size: 16px; }
+.personalSchedule .psGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.personalSchedule label { min-width: 0; display: grid; gap: 4px; font-size: 12px; }
+.personalSchedule :is(select,input[type=date]) { width: 100%; min-width: 0; min-height: 36px; font: inherit; padding: 6px; border-radius: 8px; color: var(--ak-text); background: var(--ak-bg); border: 1px solid var(--ak-border); }
+.personalSchedule .psActions { display: flex; flex-wrap: wrap; gap: 6px; }
+.personalSchedule button { padding: 7px 9px; min-height: 34px; font-size: 12px; white-space: normal; }
+.personalSchedule .psList { max-height: min(38vh,320px); overflow: auto; }
+.personalSchedule .psVisit, .personalSchedule label.psSlot { font-size: 13px; padding: 8px 4px; border-bottom: 1px solid var(--ak-border); text-transform: none; letter-spacing: normal; }
+.personalSchedule label.psSlot { cursor: pointer; justify-content: flex-start; border-radius: 6px; }
+.personalSchedule label.psSlot:has(:checked) { background: var(--ak-accent-glow); }
+.personalSchedule .psSlot input { margin: 0; width: 18px; height: 18px; min-height: 0; flex: none; accent-color: var(--ak-accent-strong); }
+.personalSchedule .psSlot span, .personalSchedule .psVisit span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.personalSchedule small { display: block; font-size: 12px; line-height: 1.4; color: var(--ak-muted); }
+.personalSchedule [role=alert] { color: #cf5056; padding: 6px; }
+.personalSchedule [role=status] { color: var(--ak-accent-text); margin-bottom: 8px; }

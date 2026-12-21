@@ -650,3 +650,24 @@ class BillingContact(Base):
     outcome: Mapped[str] = mapped_column(String(40))
     follow_on: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PersonalSchedule(Base):
+    __tablename__ = "personal_schedules"
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"), primary_key=True)
+    effective_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    frequency: Mapped[int] = mapped_column(Integer)
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("subscription_plans.id"))
+    slots: Mapped[list] = mapped_column(JSON)
+
+
+class LessonBooking(Base):
+    __tablename__ = "lesson_bookings"
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lesson_sessions.id"), primary_key=True)
+    included: Mapped[bool] = mapped_column(nullable=False)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lesson_sessions.id"))
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("subscription_plans.id"))
