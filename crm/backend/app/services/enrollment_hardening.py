@@ -65,6 +65,8 @@ def enroll(
         Student.organization_id == org_id,
         Student.id == student_id,
     ).with_for_update())
+    from app.services.personal_schedule import require_legacy, validate_legacy_seats
+    require_legacy(db, org_id, student_id)
     if student is None:
         raise HTTPException(status_code=404, detail="Учня не знайдено")
     group = _lock_group_with_capacity(db, org_id, group_id, student.id)
@@ -77,6 +79,7 @@ def enroll(
         return current
 
     start = started_at or hardening.organization_today(db, org_id)
+    validate_legacy_seats(db, org_id, student.id, group.id, start)
     match, note = hardening._schedule_match_for(db, org_id, student, group)
     if current is None:
         current = Enrollment(
@@ -120,10 +123,13 @@ def transfer(
         Student.organization_id == org_id,
         Student.id == student_id,
     ).with_for_update())
+    from app.services.personal_schedule import require_legacy, validate_legacy_seats
+    require_legacy(db, org_id, student_id)
     if student is None:
         raise HTTPException(status_code=404, detail="Учня не знайдено")
     target = _lock_group_with_capacity(db, org_id, to_group_id, student.id)
     start = started_at or hardening.organization_today(db, org_id)
+    validate_legacy_seats(db, org_id, student.id, target.id, start)
     active_rows = list(db.scalars(select(Enrollment).where(
         Enrollment.organization_id == org_id,
         Enrollment.student_id == student.id,

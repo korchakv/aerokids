@@ -308,15 +308,15 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
         )
         .order_by(GroupSchedule.weekday, GroupSchedule.start_time)
     ))
-    enrollments = list(db.scalars(
-        select(Enrollment)
-        .where(
-            Enrollment.organization_id == org_id,
-            Enrollment.group_id == group.id,
-            Enrollment.status.in_([EnrollmentStatus.ACTIVE, EnrollmentStatus.PAUSED]),
-        )
-        .order_by(Enrollment.started_at, Enrollment.id)
-    ))
+    from app.models.core import PersonalSchedule, LessonBooking
+    enrollment_rows = db.execute(select(Enrollment, *[
+        select(model.student_id).where(model.organization_id == org_id,
+            model.student_id == Enrollment.student_id).exists() for model in (PersonalSchedule, LessonBooking)
+    ]).where(Enrollment.organization_id == org_id, Enrollment.group_id == group.id,
+        Enrollment.status.in_([EnrollmentStatus.ACTIVE, EnrollmentStatus.PAUSED]))
+        .order_by(Enrollment.started_at, Enrollment.id)).all()
+    enrollments = [r[0] for r in enrollment_rows]
+    personalized = [r[0].student_id for r in enrollment_rows if r[1] or r[2]]
     if not enrollments:
         return {"group": group, "schedules": schedules, "members": []}
 
@@ -517,6 +517,14 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             if weekly_attendance.is_expected(weekly_history.get((group.id, student_id), []), local_start):
                 next_session_by_student.setdefault(student_id, local_start.date())
 
+    from app.services import personal_schedule
+    if finance_visible and personalized:
+        next_session_by_student.update(personal_schedule.next_dates(db, org_id, personalized, today, upcoming=True))
+    personal = {}
+    for rule in (db.scalars(select(PersonalSchedule).where(PersonalSchedule.organization_id == org_id,
+            PersonalSchedule.student_id.in_(personalized)).order_by(PersonalSchedule.effective_on)) if personalized else []):
+        if rule.effective_on <= today or rule.student_id not in personal:
+            personal[rule.student_id] = rule
     members = []
     for enrollment in enrollments:
         student = students.get(enrollment.student_id)
@@ -623,6 +631,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
             "contact_phone": contact.phone if contact else None,
             "enrollment_started_at": enrollment.started_at,
             "enrollment_status": enrollment.status,
+            "personal_slots": personal[student.id].slots if student.id in personal else None,
             "weekly_weekday": weekly_rule.weekday if weekly_rule else None,
             "weekly_start_time": weekly_rule.start_time if weekly_rule else None,
             "attendance": attendance_summary,

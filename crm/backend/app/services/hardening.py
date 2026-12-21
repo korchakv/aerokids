@@ -563,6 +563,8 @@ def reconcile_group_future_sessions(
             Attendance.session_id == session.id,
         ).limit(1)) is not None
         if slot is None and not has_attendance:
+            from app.services.personal_schedule import protect_session
+            protect_session(db, org_id, session, local)
             session.status = LessonStatus.CANCELLED
             continue
         if slot is not None and not has_attendance:
@@ -991,7 +993,8 @@ def lesson_roster_ids(db: Session, org_id: UUID, lesson: LessonSession) -> set[U
     marked = set(db.scalars(select(Attendance.student_id).where(
         Attendance.organization_id == org_id, Attendance.session_id == lesson.id,
     )))
-    return scheduled | marked
+    from app.services.personal_schedule import apply_roster
+    return apply_roster(db, org_id, lesson, local_start, enrolled, scheduled) | marked
 
 
 def historical_roster(
@@ -1142,6 +1145,9 @@ def create_trial_hardened(
     lesson_session, location_id, linked_room_id, linked_staff_id = _linked_trial_session(
         db, org_id, actor_user_id, role, data.lesson_session_id, data.starts_at, data.location_id,
     )
+    if lesson_session:
+        from app.services.personal_schedule import capacity_check
+        capacity_check(db, org_id, lesson_session, student.id, None)
     if location_id is not None:
         crm.scoped_get(db, Location, org_id, location_id)
     room_id = linked_room_id if lesson_session else getattr(data, "room_id", None)
@@ -1199,6 +1205,9 @@ def update_trial_hardened(
     lesson_session, location_id, linked_room_id, linked_staff_id = _linked_trial_session(
         db, org_id, actor_user_id, role, lesson_session_id, starts_at, location_id,
     )
+    if lesson_session:
+        from app.services.personal_schedule import capacity_check
+        capacity_check(db, org_id, lesson_session, trial.student_id, trial.id)
     if location_id is not None:
         crm.scoped_get(db, Location, org_id, location_id)
     resources = db.scalar(select(TrialResourceAssignment).where(
@@ -1511,6 +1520,10 @@ def reopen_group_lesson(db: Session, org_id: UUID, session_id: UUID, user_id: UU
 
 
 def create_subscription_charge_hardened(db: Session, org_id: UUID, data, actor_user_id: UUID | None):
+    from app.services.personal_schedule import charge_group
+    personal = charge_group(db, org_id, data)
+    if personal:
+        return crm.create_subscription_charge(db, org_id, personal, actor_user_id)
     if getattr(data, "group_id", None) is not None:
         group = crm.scoped_get(db, Group, org_id, data.group_id)
         enrollment = db.scalar(select(Enrollment.id).where(
@@ -1525,6 +1538,10 @@ def create_subscription_charge_hardened(db: Session, org_id: UUID, data, actor_u
 
 
 def create_student_subscription_hardened(db: Session, org_id: UUID, data):
+    from app.services.personal_schedule import charge_group
+    personal = charge_group(db, org_id, data)
+    if personal:
+        return crm.create_student_subscription(db, org_id, personal)
     if getattr(data, "group_id", None) is not None:
         group = crm.scoped_get(db, Group, org_id, data.group_id)
         enrollment = db.scalar(select(Enrollment.id).where(

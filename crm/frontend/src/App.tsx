@@ -1,3 +1,4 @@
+import { PersonalSchedule } from "./features/students/PersonalSchedule";
 import { BillingControl, type Control } from "./features/billing/BillingControl";
 import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
@@ -4171,6 +4172,20 @@ function App() {
       />
 
       <StudentDrawer
+        personalSchedule={canManageStudents && session && selectedStudent ? <PersonalSchedule
+          key={selectedStudent.id} session={session} studentId={selectedStudent.id}
+          saved={async () => {
+            setWeeklyScheduleRevision(v => v + 1);
+            await syncWorkspace(session);
+          }}
+          charge={canSeePayments ? planId => {
+            setSelectedStudentId(null);
+            setActive("Оплати");
+            openPaymentForm();
+            setPaymentStudentId(selectedStudent.id);
+            setPaymentPlanId(planId);
+          } : undefined}
+        /> : undefined}
         key={selectedStudent?.id ?? "closed"}
         onSaveDetails={saveStudentDetails}
         session={session}
@@ -4254,6 +4269,17 @@ function App() {
         trialLocationId,
         teacherNotes,
         leadProcedureTarget,
+        personalSchedule: leadEnrollmentOpen && canManageStudents && session ? <PersonalSchedule
+          key={selected.id} session={session} studentId={selected.id} enrolling
+          saved={async () => {
+            setWeeklyScheduleRevision(v => v + 1);
+            await syncWorkspace(session);
+            setLeadEnrollmentOpen(false);
+            setSelectedId(null);
+            setSelectedStudentId(selected.id);
+            setActive("Учні");
+          }}
+        /> : undefined,
         leadEnrollmentOpen,
         postTrialMode,
         followUpAt,
@@ -4393,6 +4419,10 @@ function auditEventLabel(type: string) {
     "lead.outcome_updated": "Рішення по заявці",
     "lead.deferred": "Повернутись пізніше",
     "lead.deferred_cleared": "Повернуто в роботу",
+    "schedule.pattern": "Змінено постійний графік",
+    "schedule.moved": "Разове перенесення заняття",
+    "schedule.booked": "Разовий запис на заняття",
+    "schedule.booking_cancelled": "Скасовано разовий запис",
     "student.enrolled": "Зараховано до групи",
     "student.enrolled_without_group": "Зараховано без групи",
     "student.returned_to_waiting": "Повернуто в роботу",

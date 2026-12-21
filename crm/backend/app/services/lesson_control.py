@@ -110,7 +110,11 @@ def attach_pending(db, org, pack, actor):
                LessonSession.organization_id == org, Attendance.organization_id == org)
         .order_by(LessonSession.starts_at, LessonSession.id)).all()
     for decision, lesson, mark in rows:
-        if pack.group_id and lesson.group_id != pack.group_id:
+        from app.services.personal_schedule import tariff_for
+        shared = tariff_for(db, org, pack.student_id, hardening.group_lesson_date(db, org, lesson), lesson.id)
+        if shared and (pack.plan_id != shared or pack.group_id is None):
+            continue
+        if not shared and pack.group_id and lesson.group_id != pack.group_id:
             continue
         db.add(SubscriptionUsage(organization_id=org, subscription_id=pack.id, student_id=pack.student_id,
             session_id=lesson.id, attendance_id=mark.id, units=1, source_status=mark.status.value))
@@ -148,6 +152,8 @@ def control(db, org):
         local_start = weekly_attendance.lesson_local_start(start, zone)
         if weekly_attendance.is_expected(weekly_history.get((group_id, sid), []), local_start):
             next_dates[sid] = local_start.date()
+    from app.services import personal_schedule
+    next_dates.update(personal_schedule.next_dates(db, org, list(students), today, upcoming=True))
     invoices = defaultdict(list)
     for item in reminder_queue(db, org):
         invoices[item["student_id"]].append(item)

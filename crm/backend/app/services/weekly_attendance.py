@@ -55,6 +55,11 @@ def first_group_lesson_date(
 ) -> date | None:
     from app.services.hardening import organization_timezone
 
+    if student_id:
+        from app.services.personal_schedule import next_dates
+        dates = next_dates(db, org_id, [student_id], not_before)
+        if student_id in dates:
+            return dates[student_id]
     zone = organization_timezone(db, org_id)
     history = (
         schedule_history(db, org_id, [group_id], [student_id]).get((group_id, student_id), [])
@@ -76,6 +81,11 @@ def scheduled_start_fallback(
 ) -> date:
     if student_id is None:
         return not_before
+    from app.services.personal_schedule import pattern_on
+    pattern = pattern_on(db, org_id, student_id, not_before)
+    if pattern:
+        return min((not_before + timedelta(days=(s["weekday"] - not_before.weekday()) % 7)
+                    for s in pattern.slots), default=not_before)
     history = schedule_history(db, org_id, [group_id], [student_id]).get((group_id, student_id), [])
     for offset in range(7):
         candidate = not_before + timedelta(days=offset)
@@ -102,6 +112,8 @@ def set_schedule(
     ).with_for_update()) if student is not None else None
     if enrollment is None:
         raise HTTPException(404, "Учня немає у складі цієї групи")
+    from app.services.personal_schedule import require_legacy
+    require_legacy(db, org_id, student_id)
     slot = None
     if schedule_id is not None:
         slot = db.scalar(select(GroupSchedule).where(
@@ -114,6 +126,8 @@ def set_schedule(
             raise HTTPException(422, "Виберіть чинний час заняття цієї групи")
 
     effective_on = max(enrollment.started_at, organization_today(db, org_id))
+    from app.services.personal_schedule import validate_legacy_seats
+    validate_legacy_seats(db, org_id, student_id, group_id, effective_on, slot)
     current = db.get(EnrollmentWeeklySchedule, (enrollment.id, effective_on))
     if current is None:
         current = EnrollmentWeeklySchedule(enrollment_id=enrollment.id, effective_on=effective_on)

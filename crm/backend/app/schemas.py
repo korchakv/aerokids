@@ -1000,6 +1000,7 @@ class GroupMemberDetail(BaseModel):
     contact_phone: str | None
     enrollment_started_at: date
     enrollment_status: EnrollmentStatus
+    personal_slots: list[dict] | None = None
     weekly_weekday: int | None = None
     weekly_start_time: time | None = None
     attendance: GroupMemberAttendanceSummary

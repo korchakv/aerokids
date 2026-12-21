@@ -82,7 +82,9 @@ def effective_plan(db: Session, org_id: UUID, subscription: StudentSubscription,
     return SimpleNamespace(**values)
 
 
-def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_date, group_id: UUID | None):
+def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_date, group_id: UUID | None, session_id=None):
+    from app.services.personal_schedule import tariff_for
+    shared = tariff_for(db, org_id, student_id, lesson_date, session_id) if group_id else None
     rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == student_id,
@@ -92,7 +94,9 @@ def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_da
     for subscription in rows:
         if group_id is None and subscription.group_id is not None:
             continue
-        if group_id is not None and subscription.group_id is not None and subscription.group_id != group_id:
+        if shared and (subscription.plan_id != shared or subscription.group_id is None):
+            continue
+        if not shared and group_id is not None and subscription.group_id is not None and subscription.group_id != group_id:
             continue
         template = crm.scoped_get(db, SubscriptionPlan, org_id, subscription.plan_id)
         plan = effective_plan(db, org_id, subscription, template)

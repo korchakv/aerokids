@@ -94,10 +94,13 @@ def _create_group_renewal(
     ))
     if existing is not None:
         return
+    from app.services.personal_schedule import tariff_for
+    shared = subscription.group_id and tariff_for(db, org_id, subscription.student_id, hardening.organization_today(db, org_id)) == subscription.plan_id
     existing_successor = db.scalar(select(StudentSubscription.id).where(
         StudentSubscription.organization_id == org_id,
         StudentSubscription.student_id == subscription.student_id,
-        StudentSubscription.group_id == subscription.group_id,
+        ((StudentSubscription.group_id.is_not(None)) & (StudentSubscription.plan_id == subscription.plan_id))
+        if shared else StudentSubscription.group_id == subscription.group_id,
         StudentSubscription.starts_on > subscription.starts_on,
         StudentSubscription.status != SubscriptionStatus.CANCELLED,
     ).limit(1))
@@ -222,7 +225,7 @@ def allocate(db, org, lesson, mark, actor):
         d = _upsert_decision(db, org, lesson.id, mark.student_id, None, actor)
     d.pending_unit = False
     eligible = hardening._eligible_subscription(db, org, mark.student_id,
-        hardening.group_lesson_date(db, org, lesson), lesson.group_id)
+        hardening.group_lesson_date(db, org, lesson), lesson.group_id, lesson.id)
     if not eligible:
         d.pending_unit = mark.status == AttendanceStatus.PRESENT or (
             mark.status == AttendanceStatus.ABSENT and d.consume_lesson is True)

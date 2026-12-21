@@ -78,6 +78,11 @@ test("moving a lead to waiting does not start enrollment", async ({ page }) => {
   await expect(page.getByTestId("lead-drawer")).toBeVisible();
   await page.locator(".mobileLeadPrimaryAction").click();
   await expect(page.getByTestId("lead-enrollment-workflow")).toBeVisible();
+  const planner = page.getByTestId("personal-schedule");
+  await expect(planner.getByLabel("Частота")).toBeVisible();
+  await planner.getByLabel("Частота").selectOption("1");
+  await planner.getByRole("button", { name: "Гнучкий" }).click();
+  await expect(planner.getByText(/Постійне місце не резервується/)).toBeVisible();
 });
 
 test("mobile lead card has no status menu", async ({ page }) => {
