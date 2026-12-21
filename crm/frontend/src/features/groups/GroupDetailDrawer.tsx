@@ -229,7 +229,7 @@ export function GroupDetailDrawer({
         const due = studentPayments.find((item) => item.status === "overdue") ?? studentPayments.find((item) => item.status === "pending");
         return <article className="groupMemberCard" key={studentId}>
           <div className="groupMemberTop"><span className="candidateAvatar">{student?.child?.[0] ?? "?"}</span><div><b>{student?.child ?? "Учень"}</b><small>{student?.age ?? "—"} років · {student?.parent ?? "Контакт не вказано"}</small></div></div>
-          <div className="groupMemberMetrics"><span>Оплата <b>{due ? (due.status === "overdue" ? "прострочена" : "очікується") : "✓"}</b></span><span>Наступна оплата <b>—</b></span></div>
+          <div className="groupMemberMetrics"><span>Оплата <b>{due ? (due.status === "overdue" ? "прострочена" : "очікується") : "Немає відкритого рахунку"}</b></span></div>
           <button className="link" onClick={() => onOpenStudent(studentId)}>Відкрити учня <UiIcon name="forward" size={15} /></button>
         </article>;
       })}</div>}

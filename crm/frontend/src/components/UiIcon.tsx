@@ -1,8 +1,10 @@
-export type UiIconName = "home" | "leads" | "student" | "groups" | "calendar" | "attendance" | "lessons" | "wallet" | "staff" | "location" | "reports" | "settings" | "search" | "logout" | "login" | "plus" | "sun" | "moon" | "theme" | "edit" | "x" | "back" | "phone" | "forward" | "check" | "more" | "menu" | "clock" | "restore" | "trash" | "minus" | "download";
+export type UiIconName = "home" | "leads" | "student" | "groups" | "calendar" | "attendance" | "lessons" | "wallet" | "staff" | "location" | "reports" | "settings" | "search" | "logout" | "login" | "plus" | "sun" | "moon" | "theme" | "edit" | "x" | "back" | "phone" | "forward" | "check" | "more" | "menu" | "clock" | "restore" | "trash" | "minus" | "download" | "warning" | "help";
 
 export function UiIcon({ name, size = 18 }: { name: UiIconName; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
   switch (name) {
+    case "warning": return <svg {...common}><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.1"/></svg>;
+    case "help": return <svg {...common}><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.3c-1 .7-2 1-2 2.7m0 3v.1"/></svg>;
     case "menu": return <svg {...common}><path d="M4 6h16M4 12h16M4 18h16"/></svg>;
     case "minus": return <svg {...common}><path d="M5 12h14"/></svg>;
     case "download": return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>;

@@ -113,7 +113,7 @@ export function GroupCreateDialog({
       {selectedCandidates.length > 0 && <div className="selectedNames">{leads.filter((lead) => selectedCandidates.includes(lead.id)).map((lead) => {
         const compatibility = candidateCompatibility(lead, proposalSchedule ?? (groupScheduleEnabled ? groupSchedule : []), groupLocationId || null);
         return <span className={"candidateCompatibility " + compatibility.state} key={lead.id}>
-          <b>{lead.child} · {lead.age}</b><small>{compatibility.icon} {compatibility.label}</small><small>{compatibility.detail}</small>
+          <b>{lead.child} · {lead.age}</b><small><UiIcon name={compatibility.icon} size={14} /> {compatibility.label}</small><small>{compatibility.detail}</small>
         </span>;
       })}</div>}
       {groupCreateError && <div className="groupCreateError">{groupCreateError}</div>}

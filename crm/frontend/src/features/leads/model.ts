@@ -1,3 +1,4 @@
+import type { UiIconName } from "../../components/UiIcon";
 import type { AvailabilitySlot } from "../../components/ScheduleEditors";
 import { cleanSpaces } from "../../utils/contact";
 import { dateValue } from "../../utils/date";
@@ -147,14 +148,14 @@ export function leadNextAction(lead: Lead) {
 }
 
 
-export function leadActionMeta(lead: Lead): { type: "call" | "trial" | "decision" | "group" | "closed" | "general"; icon: string; label: string } {
-  if (leadIsDeferred(lead)) return { type: "general", icon: "◷", label: "Пізніше" };
-  if (["Відмовились", "Не відповідає", "Неактуально"].includes(lead.status)) return { type: "closed", icon: "×", label: "Закрито" };
-  if (lead.status === "Пробне заплановано") return { type: "trial", icon: "◷", label: "Пробне" };
-  if (lead.trialResult === "no_show" || lead.trialResult === "cancelled" || lead.nextContactAt || lead.status === "Нова" || lead.status === "Зв'язались") return { type: "call", icon: "☎", label: "Контакт" };
-  if (lead.status === "Після пробного") return { type: "decision", icon: "?", label: "Рішення" };
-  if (lead.status === "Очікує групу") return { type: "group", icon: "→", label: "Група" };
-  return { type: "general", icon: "•", label: "Дія" };
+export function leadActionMeta(lead: Lead): { type: "call" | "trial" | "decision" | "group" | "closed" | "general"; icon: UiIconName; label: string } {
+  if (leadIsDeferred(lead)) return { type: "general", icon: "clock", label: "Пізніше" };
+  if (["Відмовились", "Не відповідає", "Неактуально"].includes(lead.status)) return { type: "closed", icon: "x", label: "Закрито" };
+  if (lead.status === "Пробне заплановано") return { type: "trial", icon: "calendar", label: "Пробне" };
+  if (lead.trialResult === "no_show" || lead.trialResult === "cancelled" || lead.nextContactAt || lead.status === "Нова" || lead.status === "Зв'язались") return { type: "call", icon: "phone", label: "Контакт" };
+  if (lead.status === "Після пробного") return { type: "decision", icon: "help", label: "Рішення" };
+  if (lead.status === "Очікує групу") return { type: "group", icon: "groups", label: "Група" };
+  return { type: "general", icon: "calendar", label: "Дія" };
 }
 
 

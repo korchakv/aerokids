@@ -63,7 +63,7 @@ export function SettingsView({
       <article className="panel settingsPanel">
         <div className="panelHead"><div><h2>Експорт бази учнів</h2></div></div>
         <p className="settingsIntro">Завантажте повну базу CRM у форматі Excel: учні, потенційні клієнти, контакти батьків, групи та розклад, коментарі, історія пробних занять, абонементи й оплати.</p>
-        <button className="search" type="button" disabled={exportLoading} onClick={onExportExcel}>{exportLoading ? "Готуємо Excel…" : "Завантажити Excel"}</button>
+        <button className="search" type="button" disabled={exportLoading} onClick={onExportExcel}>{exportLoading ? "Готуємо Excel…" : <><UiIcon name="download" size={16} /> Завантажити Excel</>}</button>
       </article>
 
       <article className="panel settingsPanel appearanceSettings">

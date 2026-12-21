@@ -104,7 +104,7 @@ export function DashboardView({
             : lead.parent + " · " + formatUaPhone(lead.phone);
           const meta = leadActionMeta(lead);
           return <button className="todayActionRow" key={"lead-" + lead.id} onClick={() => onOpenLead(lead.id)}>
-            <span className={"todayActionType lead action-" + meta.type}>{meta.icon} {meta.label}</span>
+            <span className={"todayActionType lead action-" + meta.type}><UiIcon name={meta.icon} size={15} /> {meta.label}</span>
             <span className="todayActionText"><b>{lead.child}, {lead.age} років</b><small>{kind} · {detail}</small></span>
             <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;

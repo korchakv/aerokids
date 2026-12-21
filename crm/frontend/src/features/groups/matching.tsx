@@ -1,9 +1,11 @@
+import { UiIcon } from "../../components/UiIcon";
+import type { UiIconName } from "../../components/UiIcon";
 import { DAY_NAMES } from "../../components/ScheduleEditors";
 import type { Lead } from "../leads/model";
 
 export type CandidateMatch = {
   state: "match" | "partial" | "conflict" | "unknown";
-  icon: string;
+  icon: UiIconName;
   label: string;
   detail: string;
 };
@@ -13,7 +15,7 @@ export function candidateCompatibility(
   locationId: string | null,
 ): CandidateMatch {
   if (!schedule.length || !(lead.availability?.length)) {
-    return { state: "unknown", icon: "?", label: "Побажаний час не вказаний", detail: "Уточнити графік у батьків" };
+    return { state: "unknown", icon: "help", label: "Побажаний час не вказаний", detail: "Уточнити графік у батьків" };
   }
   let full = 0, partial = 0, conflicts = 0, preferred = 0;
   const details: string[] = [];
@@ -52,12 +54,12 @@ export function candidateCompatibility(
   const locationMismatch = Boolean(lead.preferredLocationId && locationId && lead.preferredLocationId !== locationId);
   const locationDetail = locationMismatch ? "Бажана локація відрізняється" : "";
   const explanation = [...details, locationDetail].filter(Boolean).join("; ");
-  if (!full && !partial) return { state: "conflict", icon: "!", label: "Потрібне узгодження", detail: explanation || "Збігів немає" };
+  if (!full && !partial) return { state: "conflict", icon: "warning", label: "Потрібне узгодження", detail: explanation || "Збігів немає" };
   if (partial || conflicts || locationMismatch || preferred === 0) {
     const possibleOnly = matchingOnlyPossible(full, preferred) ? "Час позначений лише як можливий" : "";
-    return { state: "partial", icon: "⚠", label: "Частковий збіг", detail: [explanation, possibleOnly].filter(Boolean).join("; ") || "Потрібне уточнення" };
+    return { state: "partial", icon: "warning", label: "Частковий збіг", detail: [explanation, possibleOnly].filter(Boolean).join("; ") || "Потрібне уточнення" };
   }
-  return { state: "match", icon: "✓", label: "Графік підходить", detail: explanation };
+  return { state: "match", icon: "check", label: "Графік підходить", detail: explanation };
 }
 
 
@@ -67,7 +69,7 @@ export function matchingOnlyPossible(full: number, preferred: number) {
 
 
 export function MatchBadge({ match }: { match: CandidateMatch }) {
-  return <span className={"candidateSource candidateCompatibility " + match.state}>{match.icon} {match.label}</span>;
+  return <span className={"candidateSource candidateCompatibility " + match.state}><UiIcon name={match.icon} size={14} /> {match.label}</span>;
 }
 
 
