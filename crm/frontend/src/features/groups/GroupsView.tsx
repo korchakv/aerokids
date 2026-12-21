@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import type { PotentialGroupProposal } from "./potentialGroups";
 // Stage 2 modular groups workspace; state and business actions remain in App.
 import { availabilityLabel } from "../leads/availability";
@@ -107,7 +108,7 @@ export function GroupsView({
           </select></label>
           <span className="counter">{groupPageTotal}</span>
           {waiting.length > 0 && <button className="search" onClick={() => document.getElementById("waiting-groups")?.scrollIntoView({ behavior: "smooth" })}>Очікують: {waiting.length}</button>}
-          <button className="primary compact" onClick={() => onOpenCreation("groups")}>+ Нова група</button>
+          <button className="primary compact" onClick={() => onOpenCreation("groups")}><UiIcon name="plus" size={16} /> Нова група</button>
         </div>
       </div>
 
@@ -116,7 +117,7 @@ export function GroupsView({
       : groups.length === 0 ? <div className="groupsEmptyPrimary">
         <strong>{groupQuery.trim() ? "За пошуком груп не знайдено" : "Ще немає створених груп"}</strong>
         <span>{groupQuery.trim() ? "Змініть пошуковий запит або очистьте поле." : "Створіть групу наперед, задайте локацію та регулярний час. Учнів можна додати пізніше."}</span>
-        {!groupQuery.trim() && <button className="primary compact" onClick={() => onOpenCreation("groups")}>+ Створити групу</button>}
+
       </div> : <div className="groupCards groupCardsPrimary">
         {groups.map((group) => {
           const teacherName = group.teacherName ?? teacherNameForGroup(group.id);
@@ -128,20 +129,19 @@ export function GroupsView({
             <div className="groupCardFact"><small>Розклад</small><b>{group.schedule}</b></div>
             <div className="groupCardFact"><small>Локація</small><b>{group.location}</b></div>
             <div className="groupCardFact groupCardStudents"><small>Учні</small><b>{group.memberCount ?? group.members.length}/{group.capacity}</b></div>
-            <strong className="groupCardOpen">Відкрити групу →</strong>
+            <strong className="groupCardOpen">Відкрити <UiIcon name="forward" size={16} /></strong>
           </button>;
         })}
       </div>}
-      <div className="registryPager" aria-label="Сторінки груп">
+      {(groupPageOffset > 0 || groupPageTotal > groupPageLimit) && <div className="registryPager" aria-label="Сторінки груп">
         <span>{groupPageTotal === 0 ? "0" : `${groupPageOffset + 1}–${Math.min(groupPageOffset + groupPageLimit, groupPageTotal)}`} з {groupPageTotal}</span>
-        <div><button disabled={groupPageLoading || groupPageOffset === 0} onClick={onPreviousGroupPage}>← Назад</button><button disabled={groupPageLoading || groupPageOffset + groupPageLimit >= groupPageTotal} onClick={onNextGroupPage}>Далі →</button></div>
-      </div>
+        <div><button disabled={groupPageLoading || groupPageOffset === 0} onClick={onPreviousGroupPage}><UiIcon name="back" size={16} /> Назад</button><button disabled={groupPageLoading || groupPageOffset + groupPageLimit >= groupPageTotal} onClick={onNextGroupPage}>Далі <UiIcon name="forward" size={16} /></button></div>
+      </div>}
     </article>
 
-    <section className="waitingSecondary" id="waiting-groups">
+    {waiting.length > 0 && <section className="waitingSecondary" id="waiting-groups">
       <div className="waitingSecondaryHead">
         <div>
-          <p className="eyebrow">Формування нових груп</p>
           <h2>Очікують групу <span>{waiting.length}</span></h2>
         </div>
       </div>
@@ -193,12 +193,12 @@ export function GroupsView({
           })}
         </div>
 
-        <div className="selectionBar">
+        {selectedCandidates.length > 0 && <div className="selectionBar">
           <span>Вибрано: <b>{selectedCandidates.length}</b></span>
-          <button className="primary" onClick={() => onOpenCreation("candidates")}>{selectedCandidates.length ? "Створити групу з вибраними" : "Створити порожню групу"}</button>
-        </div>
+          <button className="primary" onClick={() => onOpenCreation("candidates")}>Створити групу з вибраними</button>
+        </div>}
       </article>
-    </section>
+    </section>}
 
     <PotentialGroupsPanel
       waiting={waiting}

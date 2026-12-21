@@ -59,7 +59,7 @@ export function ReportsView({
 
     <section className="reportsGrid">
       <article className="panel">
-        <div className="panelHead"><div><p className="eyebrow">Воронка</p><h2>Заявка → учень</h2></div></div>
+        <div className="panelHead"><div><h2>Заявка → учень</h2></div></div>
         <div className="funnelBars">
           {funnel.map((item) => <div className="funnelBar" key={item.label}>
             <span><b>{item.label}</b><i>{item.count}</i></span>
@@ -69,7 +69,7 @@ export function ReportsView({
       </article>
 
       <article className="panel">
-        <div className="panelHead"><div><p className="eyebrow">Навчання</p><h2>Відвідування</h2></div><strong className="reportBig">{attendanceRate}%</strong></div>
+        <div className="panelHead"><div><h2>Відвідування</h2></div><strong className="reportBig">{attendanceRate}%</strong></div>
         <div className="attendanceSummary">
           <span><i className="dot present"></i>Був <b>{attendance.present}</b></span>
           <span><i className="dot late"></i>Запізнився <b>{attendance.late}</b></span>
@@ -79,7 +79,7 @@ export function ReportsView({
       </article>
 
       <article className="panel">
-        <div className="panelHead"><div><p className="eyebrow">Фінанси</p><h2>Оплати</h2></div></div>
+        <div className="panelHead"><div><h2>Оплати</h2></div></div>
         <div className="financeRows">
           <span><i>Сплачено</i><b>{paidAmount}</b></span>
           <span><i>Очікується</i><b>{pendingAmount}</b></span>
@@ -88,7 +88,7 @@ export function ReportsView({
       </article>
 
       <article className="panel">
-        <div className="panelHead"><div><p className="eyebrow">Масштаб</p><h2>Організація</h2></div></div>
+        <div className="panelHead"><div><h2>Організація</h2></div></div>
         <div className="organizationReport">
           <span><strong>{activeLocations}</strong><small>локацій</small></span>
           <span><strong>{activeStaff}</strong><small>працівників</small></span>

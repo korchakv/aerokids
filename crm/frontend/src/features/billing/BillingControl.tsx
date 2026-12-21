@@ -64,12 +64,13 @@ export function BillingControl({ data, session, refresh, open, lesson }: {
 }) {
   const [filter, setFilter] = useState("today");
   const filters = [
-    ["today","До контакту"],["waiting","Заплановані"],["debt","Борг за заняття"],["pending","Без пакета"],
+    ["today","Зв’язатися"],["waiting","Заплановані"],["debt","Борг за заняття"],["pending","Без пакета"],
   ];
   const rows = data.rows.filter(r => filter === "pending" ? r.pending > 0 : filter === "debt" ? (r.balance ?? 0) < 0 : filter === "waiting" ? r.waiting : !r.waiting);
+  if (!data.rows.length && !data.review.length) return null;
   return <section className="panel contactPanel">
     <div className="panelHead"><h2>Контроль оплат</h2><button className="search" onClick={() => void refresh()}>Оновити</button></div>
-    <div className="contactTabs">{filters.map(([id,label]) => <button key={id} className={filter === id ? "primary" : "search"} onClick={() => setFilter(id)}>{label}</button>)}</div>
+    <div className="contactTabs">{filters.map(([id,label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? "primary" : "search"} onClick={() => setFilter(id)}>{label}</button>)}</div>
     {rows.map(r => <ContactRow key={r.student_id+r.task+String(r.follow)} session={session} row={r} today={data.today} refresh={refresh} open={() => open(r.student_id)}/>)}
     {!rows.length && <p>У цьому списку немає завдань.</p>}
     {!!data.review.length && <details><summary>Перевірити старі відмітки без списання · {data.review.length}</summary>

@@ -1,3 +1,4 @@
+import { navigate } from "./navigation";
 import { expect, test } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 
@@ -34,7 +35,7 @@ test("potential groups keep one selected schedule and require renewed consent", 
     });
   }, names);
   await page.reload();
-  await page.getByText("Групи", { exact: true }).first().click();
+  await navigate(page, "Групи");
   const card = page.getByTestId("potential-proposal").filter({ hasText: names[0] }).first();
   await expect(card).toBeVisible();
   await expect(card.getByText("Середа 08:00–11:00", { exact: true })).toBeVisible();
@@ -49,7 +50,7 @@ test("potential groups keep one selected schedule and require renewed consent", 
   await card.getByRole("button", { name: "Зберегти пропозицію" }).click();
   await expect(card.getByText("Збережено", { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByText("Групи", { exact: true }).first().click();
+  await navigate(page, "Групи");
   await expect(card.locator(".potentialSelected")).toContainText("Середа 09:00–10:00");
   await card.locator(".potentialPeople > summary").first().click();
   for (const name of names) {

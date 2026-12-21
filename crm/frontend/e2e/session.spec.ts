@@ -77,6 +77,8 @@ test("temporary server failure does not discard the saved login", async ({ page 
 test("manual logout removes remembered login", async ({ page }) => {
   await login(page);
   const logout = page.waitForResponse(response => response.url().endsWith("/auth/logout") && response.status() === 204);
+  const menu = page.locator(".appNav .navMore");
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("button", { name: "Вийти", exact: true }).filter({ visible: true }).click();
   await logout;
   await expect(page.getByRole("heading", { name: "Увійдіть у CRM" })).toBeVisible();

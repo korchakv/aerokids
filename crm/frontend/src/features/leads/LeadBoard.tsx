@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import { useState } from "react";
 import { formatUaPhone } from "../../utils/contact";
 import { dateValue } from "../../utils/date";
@@ -64,14 +65,14 @@ export function LeadKanban({
             <div><b>{lead.child}</b>{(lead.age || lead.parent) && <small title={lead.parent || undefined}>
               {[lead.age ? lead.age + " років" : "", lead.parent].filter(Boolean).join(" · ")}
             </small>}</div>
-            <button className="kanbanMore" aria-label="Відкрити заявку" onClick={(event) => { event.stopPropagation(); onOpen(lead.id); }}>•••</button>
+            <button className="kanbanMore" aria-label="Відкрити заявку" onClick={(event) => { event.stopPropagation(); onOpen(lead.id); }}><UiIcon name="more" /></button>
           </div>
           <div className="kanbanMeta">
             <span className="sourceBadge">{leadSourceLabel(lead.source)}</span>
             {lead.preferredLocationName && <span className="locationBadge">{lead.preferredLocationName}</span>}
-            {missingDetails.length > 0 && <span className="incompleteDataBadge" title={"Не заповнено: " + missingDetails.join(", ")}>! Доповнити дані</span>}
+            {missingDetails.length > 0 && <span className="incompleteDataBadge" title={"Не заповнено: " + missingDetails.join(", ")}>Доповнити дані</span>}
           </div>
-          {(() => { const action = leadActionMeta(lead); return <div className={"kanbanNextAction action-" + action.type + " " + urgency}><i>{urgency === "overdue" ? "!" : action.icon}</i><span><b>{urgency === "overdue" ? "Прострочено" : action.label}</b><small>{leadNextAction(lead)}</small></span></div>; })()}
+          {(() => { const action = leadActionMeta(lead); return <div className={"kanbanNextAction action-" + action.type + " " + urgency}><i><UiIcon name={urgency === "overdue" ? "warning" : action.icon} size={15} /></i><span><b>{urgency === "overdue" ? "Прострочено" : action.label}</b><small>{leadNextAction(lead)}</small></span></div>; })()}
           {lead.phone && <div className="kanbanContact"><small>{formatUaPhone(lead.phone)}</small></div>}
           {movingId === lead.id && <div className="kanbanSaving">Оновлюємо…</div>}
         </article>;
@@ -127,7 +128,7 @@ export function LeadTable({ leads, onOpen }: { leads: Lead[]; onOpen: (id: Entit
     <div className="row tableHead"><span>Дитина</span><span>Вік</span><span>Батьки</span><span>Джерело</span><span>Статус</span><span>Наступна дія</span></div>
     {leads.length === 0 && <div className="emptyState">За цим фільтром заявок немає.</div>}
     {leads.map((lead) => <button className="row rowButton" key={lead.id} onClick={() => onOpen(lead.id)}>
-      <b>{lead.child}</b><span>{lead.age}</span><span>{lead.parent}</span><span>{leadSourceLabel(lead.source)}</span><span className="pill">{leadDisplayStatus(lead)}</span>{(() => { const action = leadActionMeta(lead); const overdue = Boolean(lead.nextContactAt && dateValue(lead.nextContactAt) < Date.now()); return <span className={"nextAction actionTag action-" + action.type + (overdue ? " overdue" : "")}><i>{overdue ? "!" : action.icon}</i><span>{leadNextAction(lead)}</span></span>; })()}
+      <b>{lead.child}</b><span>{lead.age}</span><span>{lead.parent}</span><span>{leadSourceLabel(lead.source)}</span><span className="pill">{leadDisplayStatus(lead)}</span>{(() => { const action = leadActionMeta(lead); const overdue = Boolean(lead.nextContactAt && dateValue(lead.nextContactAt) < Date.now()); return <span className={"nextAction actionTag action-" + action.type + (overdue ? " overdue" : "")}><i><UiIcon name={overdue ? "warning" : action.icon} size={15} /></i><span>{leadNextAction(lead)}</span></span>; })()}
     </button>)}
   </div>;
 }

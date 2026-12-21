@@ -3,7 +3,8 @@ import { BillingControl, type Control } from "./features/billing/BillingControl"
 import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { UiIcon, navigationIcon } from "./components/UiIcon";
+import { WorkspaceNavigation } from "./features/shell/WorkspaceNavigation";
+import { UiIcon } from "./components/UiIcon";
 import { AuditHistory } from "./components/AuditHistory";
 import { LoginView } from "./features/auth/LoginView";
 import { allNav, roleLabel, visibleNavigation } from "./features/shell/navigation";
@@ -270,6 +271,7 @@ function App() {
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [subscriptions, setSubscriptions] = useState<ApiStudentSubscription[]>([]);
   const [paymentAutoRenew, setPaymentAutoRenew] = useState(true);
+  const [paymentContext, setPaymentContext] = useState("");
   const [paymentActionId, setPaymentActionId] = useState<EntityId | null>(null);
   const [focusedPaymentId, setFocusedPaymentId] = useState<EntityId | null>(null);
   const [paymentActionType, setPaymentActionType] = useState<"partial" | "refund" | "adjustment" | null>(null);
@@ -1818,6 +1820,10 @@ function App() {
       setActive("Учні");
       return;
     }
+    if (selected.trialResult === "no_show" || selected.trialResult === "cancelled") {
+      beginTrialScheduling();
+      return;
+    }
     if (selected.status === "Нова") {
       void updateStatus(selected.id, "Зв'язались");
       return;
@@ -2749,6 +2755,12 @@ function App() {
 
   const openPaymentAction = (payment: PaymentDemo, type: "partial" | "refund" | "adjustment") => {
     setPaymentActionMethod("card");
+    setPaymentContext([
+      payment.studentName ?? leads.find(s => s.id === payment.studentId)?.child,
+      payment.planName ?? plans.find(p => p.id === payment.planId)?.name,
+      type === "refund" ? "До повернення · " + money(payment.paidAmount - payment.refundedAmount)
+        : type === "partial" ? "До сплати · " + money(payment.balanceAmount) : "Нараховано · " + money(payment.adjustedAmount)
+    ].filter(Boolean).join(" · "));
     setPaymentActionId(payment.id);
     setPaymentActionType(type);
     setPaymentActionReason("");
@@ -3361,9 +3373,6 @@ function App() {
     currentMembership?.organization_locale ?? "uk-UA",
     currentMembership?.organization_currency ?? "UAH",
   );
-  const headerContext = locations[0]
-    ? `${currentMembership?.organization_name ?? "AeroKids CRM"} · ${locations[0].name}`
-    : currentMembership?.organization_name ?? "AeroKids CRM";
   const navigation = visibleNavigation(currentMembership?.role);
   const managerRole = ["owner", "admin", "manager"].includes(currentMembership?.role ?? "");
   const canManageRecurringSchedule = !apiEnabled || managerRole;
@@ -3470,7 +3479,10 @@ function App() {
     <div className="shell">
       <aside className="appSidebar">
         <div className="brand"><img className="brandLogo" src="/aerokids-logo-master-v1.png" alt="AeroKids" /><div><b>AeroKids CRM</b><small>{currentMembership?.organization_name ?? "Керування школою"}</small></div></div>
-        <nav className="appNav" aria-label="Основна навігація">{navigation.map((item) => <button title={item} aria-label={item} onClick={() => {
+        <WorkspaceNavigation items={navigation} active={active} logout={session ? () => {
+          void logoutSession(session).catch(error => window.alert(error.message));
+          setSession(null);
+        } : undefined} select={item => {
           if (item === "Налаштування" && currentMembership) {
             setOrganizationName(currentMembership.organization_name);
             setOrganizationTimezone(currentMembership.organization_timezone);
@@ -3478,25 +3490,23 @@ function App() {
             setOrganizationLocale(currentMembership.organization_locale);
           }
           setActive(item);
-        }} className={active === item ? "active" : ""} key={item}><UiIcon name={navigationIcon(item)} size={17} /><span className="navLabel">{item}</span></button>)}</nav>
+        }} />
         <div className="asideFooter">
           {session && <div className="orgSwitcher sidebarOrgSwitcher">
-            <select aria-label="Організація" value={session.organizationId} onChange={(e) => { setSession(changeOrganization(session, e.target.value)); setActive("Дашборд"); }}>
+            {session.user.memberships.length > 1 && <select aria-label="Організація" value={session.organizationId} onChange={(e) => { setSession(changeOrganization(session, e.target.value)); setActive("Дашборд"); }}>
               {session.user.memberships.map((membership) => <option value={membership.organization_id} key={membership.organization_id}>{membership.organization_name}</option>)}
-            </select>
+            </select>}
             <span>{roleLabel(currentMembership?.role)}</span>
           </div>}
-          <small>crm.aerokids.space</small>
+
         </div>
       </aside>
 
       <main>
         <header>
           <div className="headerTitleBar">
-            <div><p className="eyebrow">{headerContext}</p><h1>{active}</h1></div>
-            <div className="mobileTopIcons">
-              {session && <button className="search iconButton mobileLogoutButton" aria-label="Вийти" title="Вийти" onClick={() => { void logoutSession(session).catch(error => window.alert(error.message)); setSession(null); }}><UiIcon name="logout" size={19} /></button>}
-            </div>
+            <div><h1>{active}</h1></div>
+
           </div>
           <div className="headerActions">
             {session && <div className={"orgSwitcher mobileOrgSwitcher " + (session.user.memberships.length === 1 ? "singleOrg" : "multiOrg")}>
@@ -3524,7 +3534,7 @@ function App() {
               onOpenPayment={goToPayment}
               onOpenStaff={(id) => { setActive("Працівники"); setSelectedStaffId(id); }}
             />
-            {canManageLeads && <button className="primary headerPrimaryAction" onClick={() => setShowLeadForm(true)}><UiIcon name="plus" size={17} /><span>Нова заявка</span></button>}
+            {canManageLeads && ["Дашборд","Заявки","Учні"].includes(active) && <button className="primary headerPrimaryAction" onClick={() => setShowLeadForm(true)}><UiIcon name="plus" size={17} /><span>Нова заявка</span></button>}
 
             {session && <button className="search iconButton logoutButton" aria-label="Вийти" title="Вийти" onClick={() => { void logoutSession(session).catch(error => window.alert(error.message)); setSession(null); }}><UiIcon name="logout" size={18} /></button>}
           </div>
@@ -3534,15 +3544,15 @@ function App() {
         {apiEnabled && workspaceError && <div className="globalErrorToast" role="alert" aria-live="assertive">
           <span className="globalErrorIcon">!</span>
           <div><b>Не вдалося виконати дію</b><p>{workspaceError}</p></div>
-          <button type="button" aria-label="Закрити повідомлення" onClick={() => setWorkspaceError("")}>×</button>
+          <button type="button" aria-label="Закрити повідомлення" onClick={() => setWorkspaceError("")}><UiIcon name="x" /></button>
         </div>}
         {apiEnabled && workspaceLoaded && !workspaceLoading && !workspaceError && workspaceRefreshing && <div className="syncStatus refreshing"><span className="syncPulse" />Оновлення даних…</div>}
-        {saveToastTick > 0 && <div className="saveToast" role="status" aria-live="polite"><span>✓</span><b>Збережено</b></div>}
+        {saveToastTick > 0 && <div className="saveToast" role="status" aria-live="polite"><span><UiIcon name="check" /></span><b>Збережено</b></div>}
 
         {canSeePayments && session && (active === "Дашборд" || active === "Оплати") && controlError &&
           <div role="alert">{controlError} <button className="search" onClick={() => void refreshControl(session)}>Оновити</button></div>}
-        {active === "Дашборд" && canSeePayments && control && <button className="search" onClick={() => setActive("Оплати")}>
-          До контакту · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {control.review.length}
+        {active === "Дашборд" && canSeePayments && control && (control.rows.some(r => !r.waiting || (r.balance ?? 0) < 0 || r.pending > 0) || control.review.length > 0) && <button className="search dashboardFinance" onClick={() => setActive("Оплати")}>
+          Зв’язатися · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {control.review.length}
         </button>}
         {active === "Оплати" && session && canSeePayments && control && <BillingControl data={control} session={session}
           refresh={() => refreshControl(session)} open={id => {setPaymentRegistryQuery(control.rows.find(r => r.student_id === id)?.name ?? ""); setPaymentRegistryOffset(0); goToStudentPayments(id);}} lesson={goToLesson}/>}
@@ -4137,6 +4147,7 @@ function App() {
         onPaymentAutoRenewChange={setPaymentAutoRenew}
         onCreatePayment={createPayment}
         paymentActionId={paymentActionId}
+        paymentContext={paymentContext}
         paymentActionType={paymentActionType}
         paymentActionAmount={paymentActionAmount}
         paymentActionReason={paymentActionReason}

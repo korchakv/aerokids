@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon";
+import { DialogSurface } from "../../components/DialogSurface";
 import { useEffect, useState } from "react";
 import { DateTimeEditor, DurationSelect, ScheduleSlotEditor, type DraftScheduleSlot } from "../../components/ScheduleEditors";
 import type { EntityId, Lead } from "../leads/model";
@@ -117,7 +119,6 @@ export function ScheduleView({
     <article className="panel schedulePanel scheduleCalendar">
       <div className="scheduleToolbar scheduleToolbarClear">
         <div>
-          <p className="eyebrow">Календар</p>
           <h2>{scheduleWeekStart.toLocaleDateString("uk-UA", { day: "numeric", month: "long" })} — {scheduleWeekEnd.toLocaleDateString("uk-UA", { day: "numeric", month: "long", year: "numeric" })}</h2>
           <div className="scheduleWeekSummary">
             <span><b>{lessonsThisWeek.length}</b> занять</span>
@@ -131,11 +132,11 @@ export function ScheduleView({
             <option value="all">Усі групи + пробні</option>
             {groups.map((group) => <option value={group.id} key={group.id}>{group.name}</option>)}
           </select></label>
-          <button type="button" className="primary scheduleCreateTrigger" onClick={() => setScheduleCreateOpen(true)}>Додати заняття / розклад</button>
+          <button type="button" className="primary scheduleCreateTrigger" onClick={() => setScheduleCreateOpen(true)}>Додати заняття або розклад</button>
           <div className="scheduleNav">
-            <button className="search" aria-label="Попередній тиждень" onClick={onPreviousWeek}>←</button>
+            <button className="search" aria-label="Попередній тиждень" onClick={onPreviousWeek}><UiIcon name="back" /></button>
             <button className="search" onClick={onCurrentWeek} disabled={scheduleWeekOffset === 0}>Цей тиждень</button>
-            <button className="search" aria-label="Наступний тиждень" onClick={onNextWeek}>→</button>
+            <button className="search" aria-label="Наступний тиждень" onClick={onNextWeek}><UiIcon name="forward" /></button>
           </div>
         </div>
       </div>
@@ -166,7 +167,7 @@ export function ScheduleView({
                   return <button className="mobileScheduleRow trial" key={"mtrial-" + item.lead.id} onClick={() => onOpenLead(item.lead.id)}>
                     <time>{new Date(item.at).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</time>
                     <span><b>{item.lead.child}</b><small>Пробне</small></span>
-                    <i>›</i>
+                    <i><UiIcon name="forward" size={16} /></i>
                   </button>;
                 }
                 const group = groups.find((candidate) => candidate.id === item.lesson.groupId);
@@ -177,7 +178,7 @@ export function ScheduleView({
                 return <button className={"mobileScheduleRow " + state} key={"mlesson-" + item.lesson.id} onClick={() => onOpenLesson(item.lesson.id)}>
                   <time>{new Date(item.at).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</time>
                   <span><b>{group?.name ?? "Група"}</b><small>{label}{attachedTrials.length ? ` · пробне (${attachedTrials.length})` : ""}</small></span>
-                  <i>›</i>
+                  <i><UiIcon name="forward" size={16} /></i>
                 </button>;
               })}
             </div>
@@ -220,7 +221,7 @@ export function ScheduleView({
                 <div className="scheduleCardTop"><time>{new Date(lead.trialAt!).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</time><span className="scheduleStatus trial">Пробне</span></div>
                 <strong>{lead.child}</strong>
                 <small>{lead.age} років{lead.trialLocation ? " · " + lead.trialLocation : ""}</small>
-                <div className="scheduleCardMeta"><span>Відкрити заявку →</span></div>
+                <div className="scheduleCardMeta"><span>Відкрити заявку</span></div>
               </button>)}
               {dayLessons.length === 0 && dayTrials.length === 0 && <div className="scheduleDayEmpty">Вільний день</div>}
             </div>
@@ -230,10 +231,10 @@ export function ScheduleView({
     </article>
 
     {scheduleCreateOpen && <div className="modalBackdrop">
-      <div className="groupModal scheduleCreateModal" role="dialog" aria-modal="true" aria-labelledby="schedule-create-title">
+      <DialogSurface className="groupModal scheduleCreateModal" role="dialog" aria-modal="true" aria-labelledby="schedule-create-title">
         <div className="workflowHead">
-          <div><p className="eyebrow">Календар</p><h2 id="schedule-create-title">Додати заняття або розклад</h2></div>
-          <button type="button" aria-label="Закрити" onClick={() => setScheduleCreateOpen(false)}>×</button>
+          <div><h2 id="schedule-create-title">Додати заняття або розклад</h2></div>
+          <button type="button" aria-label="Закрити" onClick={() => setScheduleCreateOpen(false)}><UiIcon name="x" /></button>
         </div>
         <label>Тип створення<select value={scheduleCreateMode} onChange={(event) => setScheduleCreateMode(event.target.value as "lesson" | "recurring")}>
           <option value="lesson">Разове заняття</option>
@@ -258,7 +259,7 @@ export function ScheduleView({
         <button type="button" className="primary full" disabled={saving || (scheduleCreateMode === "recurring" && !startsOn) || groups.length === 0 || (scheduleCreateMode === "lesson" ? !newLessonGroupId : !scheduleGroupId || scheduleSlots.length === 0)} onClick={() => { void submitScheduleCreation(); }}>
           {saving ? "Зберігаємо…" : scheduleCreateMode === "lesson" ? "Створити заняття" : "Додати регулярний розклад"}
         </button>
-      </div>
+      </DialogSurface>
     </div>}
 
   </section>;

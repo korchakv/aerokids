@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import type { ApiStudentSubscription } from "../../api";
 import type { PaymentDemo, PlanDemo } from "../billing/model";
 import type { GroupItem } from "../groups/types";
@@ -50,16 +51,15 @@ export function DashboardView({
   return <section className="todayDashboard">
     <div className="todayIntro">
       <div>
-        <p className="eyebrow">Сьогодні · {new Date().toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" })}</p>
-        <h2>{dashboardTaskCount > 0 ? "Що потребує уваги" : "Усе важливе на сьогодні під контролем"}</h2>
+        <h2>{new Date().toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" })}</h2>
       </div>
       {dashboardTaskCount > 0 && <span className="todayTaskCount">{dashboardTaskCount} {dashboardTaskCount === 1 ? "дія" : dashboardTaskCount < 5 ? "дії" : "дій"}</span>}
     </div>
 
     {canSeeSchedule && <article className="panel todayLessonsPanel">
       <div className="todaySectionHead">
-        <div><p className="eyebrow">Розклад</p><h2>Заняття сьогодні</h2></div>
-        <button className="link" onClick={onOpenSchedule}>Розклад →</button>
+        <div><h2>Заняття сьогодні</h2></div>
+        <button className="link" onClick={onOpenSchedule}>Розклад <UiIcon name="forward" size={15} /></button>
       </div>
       <div className="todayLessonList">
         {todayLessons.map((lesson) => {
@@ -68,7 +68,7 @@ export function DashboardView({
             <button className="todayLessonMain" onClick={() => onOpenLesson(lesson.id)}>
               <time>{new Date(lesson.startsAt).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</time>
               <span><b>{group?.name ?? "Заняття"}</b><small>{lesson.topic || "Тема не вказана"} · {lesson.duration} хв{group?.location ? " · " + group.location : ""}</small></span>
-              <em>Журнал →</em>
+              <em>Журнал <UiIcon name="forward" size={15} /></em>
             </button>
             {group && <button className="todayGroupLink" onClick={() => onOpenGroup(group.id)}>Група</button>}
           </div>;
@@ -77,7 +77,7 @@ export function DashboardView({
           <span className="todayLessonMain">
             <time>{new Date(lead.trialAt!).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</time>
             <span><b>{lead.child} · пробне</b><small>{lead.parent}{lead.trialLocation ? " · " + lead.trialLocation : ""}</small></span>
-            <em>Заявка →</em>
+            <em>Заявка <UiIcon name="forward" size={15} /></em>
           </span>
         </button>)}
         {todayLessons.length === 0 && todayTrials.length === 0 && <div className="todayEmpty">На сьогодні занять не заплановано.</div>}
@@ -86,7 +86,7 @@ export function DashboardView({
 
     <article className="panel todayActionsPanel">
       <div className="todaySectionHead">
-        <div><p className="eyebrow">Дії</p><h2>Потрібно зробити сьогодні</h2></div>
+        <div><h2>Завдання на сьогодні</h2></div>
       </div>
       <div className="todayActionList">
         {dashboardLeadTasks.map((lead) => {
@@ -104,9 +104,9 @@ export function DashboardView({
             : lead.parent + " · " + formatUaPhone(lead.phone);
           const meta = leadActionMeta(lead);
           return <button className="todayActionRow" key={"lead-" + lead.id} onClick={() => onOpenLead(lead.id)}>
-            <span className={"todayActionType lead action-" + meta.type}>{meta.icon} {meta.label}</span>
+            <span className={"todayActionType lead action-" + meta.type}><UiIcon name={meta.icon} size={15} /> {meta.label}</span>
             <span className="todayActionText"><b>{lead.child}, {lead.age} років</b><small>{kind} · {detail}</small></span>
-            <span className="todayActionArrow">→</span>
+            <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}
         {renewalSubscriptionTasks.map((subscription) => {
@@ -115,7 +115,7 @@ export function DashboardView({
           return <button className="todayActionRow" key={"renewal-" + subscription.id} onClick={() => onOpenStudent(subscription.student_id)}>
             <span className="todayActionType payment">Абонемент</span>
             <span className="todayActionText"><b>{student?.child ?? "Учень"} · {subscription.remaining_lessons === 0 ? "усі заняття використано" : `залишилось ${subscription.remaining_lessons ?? "—"} занять`}</b><small>{plan?.name ?? "Абонемент"} · час продовжити</small></span>
-            <span className="todayActionArrow">→</span>
+            <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}
         {dashboardPaymentTasks.map((payment) => {
@@ -124,10 +124,10 @@ export function DashboardView({
           return <button className="todayActionRow" key={"payment-" + payment.id} onClick={() => onOpenPayment(payment.id)}>
             <span className={"todayActionType payment " + (isOverdue ? "urgent" : "")}>{isOverdue ? "Борг" : "Оплата"}</span>
             <span className="todayActionText"><b>{student?.child ?? "Учень"} · {money(payment.balanceAmount)}</b><small>{isOverdue ? "Прострочено" : "Оплатити сьогодні"} · термін {new Date(payment.dueDate + "T00:00:00").toLocaleDateString("uk-UA")}</small></span>
-            <span className="todayActionArrow">→</span>
+            <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}
-        {dashboardTaskCount === 0 && <div className="todayEmpty done">На сьогодні немає невиконаних важливих дій.</div>}
+        {dashboardTaskCount === 0 && <div className="todayEmpty done">На сьогодні завдань немає.</div>}
       </div>
     </article>
   </section>;
