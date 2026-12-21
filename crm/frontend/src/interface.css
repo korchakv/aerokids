@@ -1,0 +1,153 @@
+/* Common control sizes. Leave cards, calendar cells and table rows to their layouts. */
+html .shell {
+  --control-size: 36px;
+  --form-size: 40px;
+  --control-radius: 9px;
+}
+html .shell :is(button, a, summary, input, textarea, select):focus-visible {
+  outline: 2px solid var(--ak-accent-strong);
+  outline-offset: 2px;
+}
+html .shell .appSidebar .appNav button:focus-visible {outline-color:#7de5da;outline-offset:-3px}
+html .shell :is(button, a) > svg {flex:none;vertical-align:middle;pointer-events:none}
+html .shell :is(button.primary,button.search,button.link,button.chip,.registryPager button,.groupCreateScheduleButton) {
+  min-height:var(--control-size);
+  border-radius:var(--control-radius);
+  font-size:13px;
+  font-weight:600;
+  line-height:1.3;
+  letter-spacing:normal;
+  text-transform:none;
+}
+html .shell :is(button.primary,button.search,button.link,.registryPager button,.groupCreateScheduleButton):has(>svg) {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+html .shell button:disabled {cursor:not-allowed}
+html .shell :is(.panelHead,.todaySectionHead,.scheduleToolbar,.registryToolbar,.paymentRegistryControls,.leadControls,.candidateControls) :is(label,label>span) {
+  font-size:12px;letter-spacing:normal;text-transform:none;font-weight:550;
+}
+html .shell :is(.panelHead,.registryToolbar,.paymentRegistryControls,.leadControls,.candidateControls) :is(input:not([type=checkbox]),select) {
+  font-size:13px;min-height:var(--control-size);border-radius:var(--control-radius);
+}
+html .shell .groupModal, html .shell .drawer:not(.groupDetailDrawer) {
+  color:var(--ak-text); font-size:14px;line-height:1.45;overscroll-behavior:contain;
+  overflow-wrap:anywhere;scrollbar-gutter:stable;
+}
+html .shell .groupModal {
+  padding:20px!important; border-radius:16px!important; max-height:calc(100dvh - 32px);
+  background:var(--ak-surface)!important;border:1px solid var(--ak-border);
+}
+html .shell .groupModal > h2,html .shell .drawer h2, html .shell .scheduleCreateModal h2 {
+  font-size:20px!important;line-height:1.25!important;letter-spacing:-.02em;margin:0 0 12px;
+}
+html .shell .groupModal > h2 {padding-right:40px;min-height:30px}
+html .shell .drawer :is(.leadDrawerTitleRow,.studentHero) {padding-right:38px}
+html .shell :is(.drawer,.groupModal) h3 {font-size:16px;line-height:1.3;margin-block:0 8px}
+html .shell :is(.drawer,.groupModal) :is(.modalIntro,.softPreferenceHint,.formNotice,.fieldHint,.toggleRow small) {
+  font-size:13px!important;line-height:1.45;text-transform:none!important;letter-spacing:normal!important;
+  color:var(--ak-muted)!important;font-weight:400!important;
+}
+html .shell :is(.groupModal,.drawer) .formNotice {
+  background:var(--ak-surface-2)!important;border:1px solid var(--ak-border)!important;
+  padding:10px 12px;border-radius:var(--control-radius);
+}
+html .shell :is(.drawer,.groupModal,.learningLayout,.settingsPanel,.attendancePanel) label:not(.candidate) {
+  text-transform:none!important;letter-spacing:normal!important;font-size:13px!important;
+  color:var(--ak-text-soft);font-weight:600;line-height:1.4;min-width:0;
+}
+html .shell :is(.groupModal,.drawer,.learningLayout,.settingsPanel,.attendancePanel) :is(input:not([type=checkbox],[type=radio],[type=file]),textarea,select) {
+  box-sizing:border-box;min-height:var(--form-size);font-size:14px!important;line-height:1.35;
+  padding:8px 10px;min-width:0;max-width:100%;border-radius:var(--control-radius)!important;
+  font-weight:400;letter-spacing:normal;text-transform:none;color:var(--ak-text);
+  background:var(--ak-surface);border:1px solid var(--ak-border);
+}
+html .shell :is(.drawer,.groupModal) :is(input[type=checkbox],input[type=radio]) {width:18px;height:18px;min-height:18px;flex-shrink:0;margin:0;accent-color:var(--ak-accent-strong)}
+html .shell :is(.drawer,.groupModal) .primary.full {min-height:var(--form-size);font-size:14px;white-space:normal}
+html .shell :is(.drawerClose,.groupPageClose,.leadEditIcon,.leadCommentEditButton,.workflowHead button,.mobileLeadSheetHead button,.scheduleCreateHead button,.learningRemove) {
+  display:inline-grid;place-items:center;width:var(--control-size)!important;min-width:var(--control-size);
+  height:var(--control-size)!important;flex:none;padding:0!important;border-radius:var(--control-radius)!important;
+}
+html .shell :is(.drawerClose,.groupPageClose,.leadEditIcon,.leadCommentEditButton,.workflowHead button,.mobileLeadSheetHead button) svg {width:18px;height:18px}
+html .shell .groupModal>.drawerClose {top:12px;right:12px}
+html .shell .groupModal .formTwo {align-items:start}
+html .shell .drawer .workflowHead h3 {margin:0}
+html .shell .drawer .workflowHead {display:flex;align-items:center;justify-content:space-between;gap:8px}
+html .shell .drawer .personalSchedule {margin-block:12px;background:var(--ak-surface)}
+html .shell .leadDirectEnrollmentStep .personalSchedule {border:0;padding:0;margin-bottom:0;background:transparent}
+html .shell .leadDirectEnrollmentStep .psHeading {display:none}
+html .shell .personalSchedule label.psSlot {display:flex;align-items:center;gap:8px;padding:10px 5px; margin:0}
+html .shell .personalSchedule .psSlot span {min-width:0;flex:1}
+html .shell .personalSchedule .psSlot:has(:checked) {background:var(--ak-accent-glow);box-shadow:inset 3px 0 var(--ak-accent-strong)}
+html .shell .personalSchedule label.psSlot input {margin:0!important}
+html .shell .personalSchedule .psList:empty {display:none}
+html .shell .personalSchedule .psList {overscroll-behavior:auto}
+html .shell .personalSchedule .psActions button {flex:1 1 auto;white-space:normal;max-width:100%}
+html .shell .personalSchedule .psActions button[aria-pressed] {flex:1 1 40%}
+html .shell .extraActions {border:1px solid var(--ak-border);border-radius:10px;background:var(--ak-surface);margin-block:12px;padding:0 12px}
+html .shell .extraActions summary,html .shell .paymentMore summary {cursor:pointer;color:var(--ak-accent-text);font-size:13px;font-weight:600;padding-block:10px}
+html .shell .extraActions[open] {padding-bottom:12px}
+html .shell .paymentActions {display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;white-space:normal}
+html .shell .paymentMore {max-width:100%}
+html .shell .paymentMore[open] {flex:1 0 100%;border-top:1px solid var(--ak-border)}
+html .shell .paymentMore>div {display:flex;gap:4px 12px;flex-wrap:wrap}
+html .shell .paymentMore button.link {text-align:left;white-space:normal;max-width:100%}
+html .shell .todayIntro h2 {font-size:18px}
+html .shell .todayIntro h2:first-letter {text-transform:uppercase}
+html .shell .appSidebar .appNav .navMore {display:none!important}
+html .shell .appSidebar .appNav .navLabel {font-size:13px!important}
+html .shell .sidebarOrgSwitcher:not(:has(select)) {padding:0!important;background:transparent!important;box-shadow:none!important;border:0!important}
+html .shell .navDialog {padding:0;border:0;margin:auto auto 0;width:100%;max-width:540px;border-radius:18px 18px 0 0;background:var(--ak-surface);color:var(--ak-text);max-height:94dvh;overscroll-behavior:contain}
+html .shell .navDialog::backdrop {background:var(--ak-overlay);backdrop-filter:blur(4px)}
+html .shell .navSheet {padding:14px 14px max(16px,env(safe-area-inset-bottom))}
+html .shell .navSheetHead {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+html .shell .navSheetHead h2 {font-size:18px;margin:0}
+html .shell .navSheetGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+html .shell dialog.navDialog .navSheet button {
+ display:flex;align-items:center;gap:9px;min-height:46px;min-width:0;border-radius:10px;
+ border:1px solid var(--ak-border)!important;background:var(--ak-surface-2)!important;box-shadow:none!important;
+ color:var(--ak-text)!important;font:inherit;font-size:13px;font-weight:600;line-height:1.35;text-align:left;padding:8px 10px!important;cursor:pointer;
+}
+html .shell dialog.navDialog .navSheet button.active {background:var(--ak-accent-glow)!important;border-color:var(--ak-accent-strong)!important;color:var(--ak-accent-text)!important}
+html .shell .navSignOut {margin-top:14px;width:100%;justify-content:center}
+@media(max-width:720px) {
+ html .shell {--control-size:40px;--form-size:44px}
+ html .shell .appSidebar .appNav {display:flex!important;overflow:visible!important;touch-action:auto}
+ html .shell .appSidebar .appNav button {flex:1 1 0!important;min-width:0!important;padding-inline:1px!important}
+ html .shell .appSidebar .appNav .navMore {display:grid!important}
+ html .shell .appSidebar .appNav .secondaryNav {display:none!important}
+ html .shell .appSidebar .appNav .navLabel {font-size:11px!important;max-width:100%;letter-spacing:0}
+ html .shell > main > header .globalSearchShell:not(.open),html .shell > main > header .globalSearchTrigger {width:38px!important;min-width:38px!important;flex:none!important}
+ html .shell > main > header .globalSearchTrigger {padding:0!important}
+ html .shell .desktopLeadStep {display:none!important}
+ html .shell .mobileLeadPrimaryAction {justify-content:center}
+ html .shell .drawer:not(.groupDetailDrawer) {padding-inline:14px!important}
+ html .shell .groupModal {padding:16px 14px max(16px,env(safe-area-inset-bottom))!important;border-radius:16px 16px 0 0!important;max-height:94dvh}
+ html .shell :is(.groupModal,.drawer,.learningLayout,.settingsPanel,.attendancePanel) :is(input:not([type=checkbox],[type=radio],[type=file]),textarea,select) {font-size:16px!important}
+ html .shell .attendanceButtons {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px}
+ html .shell .attendanceButtons button {white-space:normal;font-size:13px!important;min-height:40px}
+ html .shell .attendanceButtons button:last-child {grid-column:1/-1}
+ html .shell .paymentStats {grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px}
+ html .shell .paymentStats article {padding:9px 6px;overflow-wrap:anywhere;min-width:0}
+ html .shell .paymentStats strong {font-size:16px}
+ html .shell .paymentStats span {font-size:11px}
+ html .shell .paymentStats small {font-size:11px}
+}
+@media(max-width:360px) {
+ html .shell dialog.navDialog .navSheet button {padding:6px!important;gap:5px;font-size:12px}
+ html .shell .appSidebar .appNav .navLabel {font-size:10px!important}
+}
+html[data-theme="light"] .appSidebar .sidebarOrgSwitcher span {color:#d8ecff!important;background:#284b66!important}
+html .shell .groupDetailDrawer .groupPageTopbar {justify-content:flex-start}
+html .shell .navDialog .navSheetHead button {min-width:44px;justify-content:center}
+html .shell .paymentMore>div button {min-height:34px}
+html .shell .studentSummary h2 {margin-top:0}
+html .shell .groupModal :is(.toggleRow,.responsibilityToggle) {gap:9px}
+html .shell :is(.paymentActions,.registryPager,.contactTabs) button svg {align-self:center}
+html .shell .attendanceButtons button {min-width:0;white-space:normal;min-height:var(--control-size)}
+@media(max-width:720px) {
+  html .shell .paymentStats article:last-child {grid-column:auto}
+  html .shell .paymentStats article :is(small,span) {font-size:11px!important}
+  html .shell .scheduleToolbarActions .scheduleCreateTrigger {white-space:normal!important}
+  html .shell .staffActions button {flex:1 1 125px;white-space:normal!important}
+  html .shell .staffActions {width:100%!important}
+}

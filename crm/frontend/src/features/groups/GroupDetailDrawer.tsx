@@ -1,3 +1,4 @@
+import { DialogSurface } from "../../components/DialogSurface";
 import { useState } from "react";
 import type { ApiGroupDetail, ApiGroupSchedule } from "../../api";
 import { SCHEDULE_DAY_NAMES } from "../teaching/model";
@@ -137,10 +138,10 @@ export function GroupDetailDrawer({
   const capacity = groupDetail?.group.capacity ?? selectedGroup?.capacity ?? "—";
 
   return <div className="drawerBackdrop groupPageBackdrop" data-testid="group-detail-drawer" onClick={onClose}>
-    <aside className="drawer groupDetailDrawer" onClick={(event) => event.stopPropagation()}>
+    <DialogSurface as="aside" aria-label="Картка групи" className="drawer groupDetailDrawer" onClick={(event) => event.stopPropagation()}>
       <div className="groupPageTopbar">
         <button className="groupBackButton" aria-label="До списку груп" title="До списку груп" onClick={onClose}><UiIcon name="back" size={16} /><span>До списку груп</span></button>
-        <button className="groupPageClose" aria-label="Закрити групу" title="Закрити" onClick={onClose}><UiIcon name="x" size={18} /></button>
+
       </div>
       <p className="eyebrow">Група</p>
       <div className="groupDetailHero">
@@ -159,7 +160,7 @@ export function GroupDetailDrawer({
         </div>
         <div className="groupDetailHeroActions">
           <strong>{memberCount}/{capacity}</strong>
-          {canManageLeads && <button className="primary compact" onClick={onToggleCandidatePicker}>+ Додати учня</button>}
+          {canManageLeads && <button className="primary compact" onClick={onToggleCandidatePicker}><UiIcon name="plus" size={16} /> Додати учня</button>}
         </div>
       </div>
 
@@ -229,7 +230,7 @@ export function GroupDetailDrawer({
         return <article className="groupMemberCard" key={studentId}>
           <div className="groupMemberTop"><span className="candidateAvatar">{student?.child?.[0] ?? "?"}</span><div><b>{student?.child ?? "Учень"}</b><small>{student?.age ?? "—"} років · {student?.parent ?? "Контакт не вказано"}</small></div></div>
           <div className="groupMemberMetrics"><span>Оплата <b>{due ? (due.status === "overdue" ? "прострочена" : "очікується") : "✓"}</b></span><span>Наступна оплата <b>—</b></span></div>
-          <button className="link" onClick={() => onOpenStudent(studentId)}>Відкрити учня →</button>
+          <button className="link" onClick={() => onOpenStudent(studentId)}>Відкрити учня <UiIcon name="forward" size={15} /></button>
         </article>;
       })}</div>}
 
@@ -254,7 +255,7 @@ export function GroupDetailDrawer({
                   <small className="groupRosterContact">{member.contact_name ?? "Відповідальний не вказаний"}{member.contact_phone ? " · " + formatPhone(member.contact_phone) : ""}</small>
                 </div>
               </div>
-              <button className="groupRosterStudentLink" onClick={() => onOpenStudent(member.student_id)}>Картка учня →</button>
+              <button className="groupRosterStudentLink" onClick={() => onOpenStudent(member.student_id)}>Картка учня <UiIcon name="forward" size={15} /></button>
               <StudentWeeklySchedule
                 key={`${member.weekly_weekday}:${member.weekly_start_time}`}
                 member={member}
@@ -266,7 +267,7 @@ export function GroupDetailDrawer({
               <span className="groupRosterMetricHead"><small>Відвідування</small><b>{member.attendance.attendance_rate}%</b></span>
               <span className="groupRosterProgress"><i style={{ width: Math.max(0, Math.min(100, member.attendance.attendance_rate)) + "%" }} /></span>
               <em>{member.attendance.present} був · {member.attendance.late} запізн. · {member.attendance.absent} нема · {member.attendance.excused} поважн.</em>
-              <span className="groupRosterOpen">Журнал →</span>
+              <span className="groupRosterOpen">Журнал <UiIcon name="forward" size={16} /></span>
             </button>
             {member.billing ? <div className="groupMemberFinanceCell groupRosterFinance">
               <button className="groupMemberMetricButton paymentMetric groupRosterPayment" onClick={() => onOpenStudentPayments(member.student_id, latestPayment?.id)}>
@@ -282,7 +283,7 @@ export function GroupDetailDrawer({
           </article>;
         })}
       </div>}
-    </aside>
+    </DialogSurface>
   </div>;
 }
 

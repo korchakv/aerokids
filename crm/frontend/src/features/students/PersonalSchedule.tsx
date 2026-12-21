@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, apiPut, apiDelete, type Session } from "../../api";
 import "./personal-schedule.css";
@@ -82,14 +83,14 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
   const combinations = frequency === 1 ? data?.singles.map(id => [id]) : data?.suggestions;
   const canSave = plan && (flexible || (selected.length === frequency && picks.length === frequency &&
     picks.every(s => s.free) && new Set(picks.map(s => s.weekday)).size === frequency));
-  const tariff = <label>Спільний тариф<select value={plan} onChange={e => setPlan(e.target.value)}>
+  const tariff = <label>Тариф для всіх груп<select value={plan} onChange={e => setPlan(e.target.value)}>
     <option value="">Оберіть тариф</option>
     {data?.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.count} зан.</option>)}
   </select></label>;
   return <section className="personalSchedule" data-testid="personal-schedule">
-    <div className="psHeading"><h3>Графік учня</h3>
+    <div className="psHeading"><h3>{enrolling ? "Графік занять" : "Графік учня"}</h3>
       {!enrolling && tab !== "list" && <button type="button" className="link" disabled={busy}
-        onClick={() => { setTab("list"); setDate(""); setTarget(""); setSource(""); fail(""); refresh(v=>v+1); }}>← Назад</button>}
+        onClick={() => { setTab("list"); setDate(""); setTarget(""); setSource(""); fail(""); refresh(v=>v+1); }}><UiIcon name="back" size={16} /> Назад</button>}
     </div>
     {notice && <small role="status">{notice}</small>}
     {error && <div role="alert">{error} <button type="button" className="link" onClick={()=>refresh(v=>v+1)}>Оновити</button></div>}
@@ -105,10 +106,10 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
         <div className="psActions">
           <button type="button" className="search" onClick={()=>{ setTab("edit"); announce(""); }}>Змінити постійний графік</button>
           <button type="button" className="primary" onClick={()=>{ setTab("book"); setSource(""); announce(""); }}>Разовий запис</button>
-          {charge && data.plan_id && <button type="button" className="link" onClick={()=>charge(data.plan_id!)}>До нарахування</button>}
+          {charge && data.plan_id && (data.mode !== "flexible" || upcoming.length > 0) && <button type="button" className="link" onClick={()=>charge(data.plan_id!)}>Створити нарахування</button>}
         </div>
         <b>Найближчі заняття</b>
-        {!upcoming.length && <small>Запланованих занять немає</small>}
+        {!upcoming.length && <small>{data.mode === "flexible" ? "Спочатку запишіть учня на конкретне заняття." : "Запланованих занять немає"}</small>}
         <div className="psList">{upcoming.map(v=><div className="psVisit" key={v.id}>
           <span>{visitLabel(v)}{v.exception && <small>{v.source ? "Перенесено" : "Разовий запис"}</small>}</span>
           {v.exception ? <button type="button" className="link" onClick={()=>{
@@ -122,7 +123,7 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
           {dayLabel(h.day)} · {h.mode==="flexible"?"Гнучкий":h.slots.map(s=>when(s)+" "+s.name).join(", ")}</p>)}</details>}
       </>}
       {tab==="edit" && <>
-        <div className="psGrid"><label>Початок<input type="date" min={data.today} value={date || data.today} onChange={e=>setDate(e.target.value)}/></label>
+        <div className="psGrid"><label>Діє з<input type="date" min={data.today} value={date || data.today} onChange={e=>setDate(e.target.value)}/></label>
           <label>Частота<select value={frequency} onChange={e=>{count(+e.target.value);choose([]);}}>
             <option value="1">Раз на тиждень</option><option value="2">Двічі на тиждень</option>
           </select></label></div>
@@ -136,9 +137,10 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
               {ids.map(id=>slots.find(s=>s.id===id)!).map(s=>when(s)+" · "+s.name).join(" + ")}
             </button>)}</div></>}
           <b>Вибрано {selected.length} з {frequency}</b>
+          {selected.length >= 2 && <small>Зніміть позначку, щоб вибрати іншу годину.</small>}
           {!slots.length && <small>Додайте регулярні години у розкладі групи.</small>}
           <div className="psList">{slots.map(s=><label key={s.id} className="psSlot">
-            <input type="checkbox" checked={selected.includes(s.id)} disabled={!s.free && !selected.includes(s.id)}
+            <input type="checkbox" checked={selected.includes(s.id)} disabled={!selected.includes(s.id) && (!s.free || (frequency === 2 && selected.length >= 2))}
               onChange={e=>choose(e.target.checked ? (frequency===1?[s.id]:[...selected,s.id]) : selected.filter(id=>id!==s.id))}/>
             <span><b>{when(s)}</b> · {s.name}<small>{[s.location,s.minutes+" хв",s.starts_on && s.starts_on>(date||data.today)?"з "+dayLabel(s.starts_on):"",!s.age_ok?"Інша вікова група":"",s.avoid?"Небажаний час":"",s.level?"Пройдено тем · "+s.level:""].filter(Boolean).join(" · ")}</small></span>
             <small>{s.free ? s.free+" вільно" : "Місць немає"}</small>
@@ -146,7 +148,7 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
           {picks.length===2 && picks[0].level!==picks[1].level && <small>Групи на різних етапах програми. Перевірте сумісність.</small>}
           {picks.length===2 && picks[0].weekday===picks[1].weekday && <small>Виберіть різні дні.</small>}
         </>}
-        <small>Збереження замінює постійний графік з вибраної дати. Оплату оформлюйте окремо.</small>
+        <small>{enrolling ? "Після зарахування оформіть нарахування окремо." : "З вибраної дати цей графік замінить попередній."}</small>
         <button className="primary" type="button" disabled={!canSave} onClick={()=>void perform(()=>apiPut(root+"/personal-schedule",{
           effective_on:date||data.today,mode:flexible?"flexible":"weekly",frequency,plan_id:plan,schedule_ids:flexible?[]:selected
         },session),"Графік збережено")}>{enrolling?"Зарахувати за графіком":"Зберегти графік"}</button>

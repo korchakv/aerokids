@@ -1,3 +1,4 @@
+import { DialogSurface } from "../../components/DialogSurface";
 import { UiIcon } from "../../components/UiIcon";
 import { useEffect, useState } from "react";
 import { cleanSpaces, personNameError, uaPhoneError, normalizeUaPhone, formatUaPhone } from "../../utils/contact";
@@ -112,8 +113,8 @@ export function StudentsView(props: StudentsViewProps) {
             catch (err) { setContactError(err instanceof Error ? err.message : "Не вдалося завантажити контакти."); }
             finally { setContactLoading(null); }
           }}>{contactLoading === student.id ? "Завантажуємо контакти…" : "Вибрати основний контакт"}</button>}
-        {groupId&&<button onClick={()=>onOpenAttendance(student.id,groupId)}>Відвідування →</button>}
-        {showBilling&&<button onClick={()=>onOpenPayments(student.id)}>Оплати →</button>}
+        {groupId&&<button onClick={()=>onOpenAttendance(student.id,groupId)}>Відвідування <UiIcon name="forward" size={15} /></button>}
+        {showBilling&&<button onClick={()=>onOpenPayments(student.id)}>Оплати <UiIcon name="forward" size={15} /></button>}
       </div>
       {editing === student.id && onQuickEdit && <StudentQuickEditor student={student} onSave={onQuickEdit} onClose={() => setEditing(null)} />}
       {contactEditor?.id === student.id && onSetPrimary && <PrimaryContactPicker key={student.id} contacts={contactEditor.options}
@@ -152,14 +153,14 @@ export function StudentsView(props: StudentsViewProps) {
         {loading&&students.length===0&&<div className="emptyState">Завантаження учнів…</div>}
         {!loading&&students.length===0&&<div className="emptyState">{contactIssuesOnly ? "За цими фільтрами проблем із контактами не знайдено." : "За цим фільтром учнів немає."}</div>}
         {sections.map(section=><section className="studentGroupSection" key={section.id}>
-          <header className="studentGroupSectionHead"><div><b>{section.name}</b><small>{section.students.length} учнів{section.schedule?" · "+section.schedule:""}{section.location?" · "+section.location:""}</small></div><button onClick={()=>section.id&&onOpenGroup(section.id)}>Відкрити групу →</button></header>
+          <header className="studentGroupSectionHead"><div><b>{section.name}</b><small>{section.students.length} учнів{section.schedule?" · "+section.schedule:""}{section.location?" · "+section.location:""}</small></div><button onClick={()=>section.id&&onOpenGroup(section.id)}>Відкрити групу <UiIcon name="forward" size={15} /></button></header>
           <div className="studentGroupCards">{section.students.map(renderStudent)}</div>
         </section>)}
         {noGroup&&noGroup.students.length>0&&<section className="studentGroupSection studentUngroupedSection"><header className="studentGroupSectionHead"><div><b>Без групи</b><small>{noGroup.students.length} учнів</small></div></header><div className="studentGroupCards">{noGroup.students.map(renderStudent)}</div></section>}
       </div>
-      <div className="registryPager" aria-label="Сторінки учнів"><span>{pageTotal===0?"0":`${pageOffset+1}–${Math.min(pageOffset+pageLimit,pageTotal)}`} з {pageTotal}</span><div><button disabled={loading||pageOffset===0} onClick={onPreviousPage}>← Назад</button><button disabled={loading||pageOffset+pageLimit>=pageTotal} onClick={onNextPage}>Далі →</button></div></div>
+      {(pageOffset > 0 || pageTotal > pageLimit) && <div className="registryPager" aria-label="Сторінки учнів"><span>{pageTotal===0?"0":`${pageOffset+1}–${Math.min(pageOffset+pageLimit,pageTotal)}`} з {pageTotal}</span><div><button disabled={loading||pageOffset===0} onClick={onPreviousPage}><UiIcon name="back" size={16} /> Назад</button><button disabled={loading||pageOffset+pageLimit>=pageTotal} onClick={onNextPage}>Далі <UiIcon name="forward" size={16} /></button></div></div>}
     </article>
-    <aside className="studentSummary panel"><p className="eyebrow">Огляд</p><h2>{totalStudents} учнів</h2><div className="summaryMetric"><span>У групах</span><strong>{groupedStudents}</strong></div><div className="summaryMetric"><span>На паузі</span><strong>{pausedStudents}</strong></div><div className="summaryMetric"><span>Груп</span><strong>{groupCount}</strong></div></aside>
+    <aside className="studentSummary panel"><h2>Огляд</h2><div className="summaryMetric"><span>У групах</span><strong>{groupedStudents}</strong></div><div className="summaryMetric"><span>На паузі</span><strong>{pausedStudents}</strong></div><div className="summaryMetric"><span>Груп</span><strong>{groupCount}</strong></div></aside>
   </section>;
 }
 
@@ -291,8 +292,8 @@ export function StudentDrawer({
   if (!student) return null;
 
   return <div className="drawerBackdrop" onClick={onClose}>
-    <aside className="drawer studentDrawer" onClick={(e) => e.stopPropagation()} data-testid="student-drawer">
-      <button className="drawerClose" onClick={onClose}>×</button>
+    <DialogSurface as="aside" aria-label="Картка учня" className="drawer studentDrawer" onClick={(e) => e.stopPropagation()} data-testid="student-drawer">
+      <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClose}><UiIcon name="x" /></button>
       <p className="eyebrow">Картка учня</p>
       <div className="studentHero">
         <span>{student.child[0]}</span>
@@ -306,9 +307,10 @@ export function StudentDrawer({
 
       {canManageStudents && editing && <StudentDetailsEditor key={student.id} student={student} onSave={onSaveDetails} onClose={() => setEditing(false)} />}
 
-      {canManageStudents && <>
-        <div className="studentSection">
-          <h3>Статус учня</h3>
+      {canManageStudents && !editing && <>
+        {personalSchedule}
+        <details className="studentSection extraActions"><summary>Змінити статус учня</summary>
+
           <select
             className="transferSelect"
             aria-label="Статус учня"
@@ -331,9 +333,9 @@ export function StudentDrawer({
             <option value="return_to_work">Повернути в роботу</option>
           </select>
           <small>«Повернути в роботу» переводить учня в очікування групи та прибирає з бази зарахованих.</small>
-        </div>
+        </details>
 
-        {personalSchedule ?? <div className="studentSection">
+        {!personalSchedule && <div className="studentSection">
           <h3>{currentGroup ? "Перевести в іншу групу" : "Додати до групи"}</h3>
           <select className="transferSelect" value={transferGroupId ?? ""} onChange={(e) => onTransferGroupChange(e.target.value || null)}>
             <option value="">Оберіть групу</option>
@@ -343,10 +345,6 @@ export function StudentDrawer({
         </div>}
       </>}
 
-      {canDeleteStudents && <div className="recordDangerZone">
-        <span>Службова дія</span>
-        <button className="subtleDangerAction" type="button" disabled={deleting} onClick={onDelete}>{deleting ? "Видаляємо…" : "Видалити учня"}</button>
-      </div>}
 
       <StudentComments key={student.id} student={student} session={session} apiEnabled={apiEnabled} />
 
@@ -357,6 +355,12 @@ export function StudentDrawer({
           <div><i></i><p><b>Пробне заняття</b><span>{student.recommendedLevel ?? "Рівень не вказано"}</span></p></div>
           <div><i></i><p><b>Зараховано</b><span>{currentGroup?.name ?? "Групу не вказано"}</span></p></div>
         </div>}
-    </aside>
+      {canDeleteStudents && !editing && <details className="extraActions">
+        <summary>Додаткові дії</summary>
+        <button className="subtleDangerAction" type="button" disabled={deleting} onClick={onDelete}>
+          {deleting ? "Видаляємо…" : "Видалити учня"}
+        </button>
+      </details>}
+    </DialogSurface>
   </div>;
 }

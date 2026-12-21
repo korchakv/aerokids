@@ -153,7 +153,7 @@ export function PaymentsView({
       </section>
 
       <article className="panel paymentsPanel">
-        <div className="panelHead"><div><p className="eyebrow">Фінанси</p><h2>Оплати учнів</h2></div><button className="primary" onClick={onOpenPaymentForm}>+ Нарахування</button></div>
+        <div className="panelHead"><div><h2>Оплати учнів</h2></div><button className="primary" onClick={onOpenPaymentForm}><UiIcon name="plus" size={16} /> Нарахування</button></div>
         <div className="paymentRegistryControls">
           <label className="registrySearch"><span>Пошук</span><input data-testid="payments-search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Учень, контакт або примітка" /></label>
           <label className="candidateSelect">Статус<select value={statusFilter} onChange={(event) => onStatusFilterChange(event.target.value as PaymentStatusFilter)}>
@@ -217,14 +217,19 @@ export function PaymentsView({
               <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
               <span className="paymentDueCell"><small className="paymentMobileLabel">Наступна оплата</small>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : payment.balanceAmount > 0 && payment.dueDate ? new Date(payment.dueDate+"T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
               <span className={"paymentStatus " + effectivePaymentStatus}>{statusLabel}</span>
-              <span className="paymentActions">
+              <div className="paymentActions">
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "partial")}>Прийняти оплату</button>}
-                {payment.paidAmount - payment.refundedAmount > 0 && payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "refund")}>Повернення</button>}
-                {payment.status !== "cancelled" && <button className="link" onClick={() => onOpenPaymentAction(payment, "adjustment")}>Коригувати</button>}
-                {subscription && subscription.status !== "cancelled" && <button className="link" onClick={() => onToggleAutoRenew(subscription.id, !subscription.auto_renew)}>{subscription.auto_renew ? "Вимкнути авто" : "Увімкнути авто"}</button>}
-                {subscription && ["active", "paused"].includes(subscription.status) && plans.some((item) => item.isActive && item.id !== subscription.plan_id) && <button className="link" onClick={() => onOpenPlanChange(subscription.id)}>Змінити тариф зараз</button>}
+                {payment.status !== "cancelled" && <details className="paymentMore">
+                  <summary>Інші дії</summary>
+                  <div>
+                {payment.paidAmount - payment.refundedAmount > 0 && <button className="link" onClick={() => onOpenPaymentAction(payment, "refund")}>Повернути кошти</button>}
+                <button className="link" onClick={() => onOpenPaymentAction(payment, "adjustment")}>Змінити суму</button>
+                {subscription && subscription.status !== "cancelled" && <button className="link" onClick={() => onToggleAutoRenew(subscription.id, !subscription.auto_renew)}>{subscription.auto_renew ? "Вимкнути автопродовження" : "Увімкнути автопродовження"}</button>}
+                {subscription && ["active", "paused"].includes(subscription.status) && plans.some((item) => item.isActive && item.id !== subscription.plan_id) && <button className="link" onClick={() => onOpenPlanChange(subscription.id)}>Змінити тариф</button>}
                 {subscription?.status === "paused" ? <button className="link" onClick={() => onResumeSubscription(subscription.id)}>Відновити</button> : subscription && subscription.status === "active" ? <button className="link" onClick={() => onPauseSubscription(subscription.id)}>Пауза</button> : null}
-              </span>
+                  </div>
+                </details>}
+              </div>
             </div>;
               })}
               {(!archiveCache[group.studentId] || historyPayments.length > 1) && <button className="paymentArchiveToggle" type="button" aria-expanded={expanded} onClick={() => void togglePaymentArchive(group.studentId)}>
@@ -236,16 +241,16 @@ export function PaymentsView({
             </div>;
           })}
         </div>
-        <div className="registryPager" aria-label="Сторінки оплат">
+        {(pageOffset > 0 || pageTotal > pageLimit) && <div className="registryPager" aria-label="Сторінки оплат">
           <span>{pageTotal === 0 ? "0" : `${pageOffset + 1}–${Math.min(pageOffset + pageLimit, pageTotal)}`} з {pageTotal}</span>
-          <div><button disabled={loading || pageOffset === 0} onClick={onPreviousPage}>← Назад</button><button disabled={loading || pageOffset + pageLimit >= pageTotal} onClick={onNextPage}>Далі →</button></div>
-        </div>
+          <div><button disabled={loading || pageOffset === 0} onClick={onPreviousPage}><UiIcon name="back" size={16} /> Назад</button><button disabled={loading || pageOffset + pageLimit >= pageTotal} onClick={onNextPage}>Далі <UiIcon name="forward" size={16} /></button></div>
+        </div>}
       </article>
     </div>
 
     <aside className="paymentsSide">
       <article className="panel tariffPanel">
-        <div className="panelHead"><div><p className="eyebrow">Тарифи</p><h2>Абонементи</h2></div><div className="miniActions"><span className="counter">{activePlans.length}</span>{canManagePlans && <button className="link" onClick={onOpenPlanCreate}>+ Тариф</button>}</div></div>
+        <div className="panelHead"><div><h2>Тарифи</h2></div><div className="miniActions"><span className="counter">{activePlans.length}</span>{canManagePlans && <button className="link" onClick={onOpenPlanCreate}><UiIcon name="plus" size={16} /> Новий тариф</button>}</div></div>
         <div className="planCards">
           {activePlans.map((plan) => <div className="planCard tariffCard" key={plan.id}>
             <div><b>{plan.name}</b><span>{[plan.days ? plan.days + " днів" : "", plan.lessons ? plan.lessons + " відвідувань" : ""].filter(Boolean).join(" · ")}</span></div>

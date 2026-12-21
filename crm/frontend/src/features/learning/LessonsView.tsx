@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import { authenticatedResponse } from "../../api/client";
 import { useEffect, useMemo, useState } from "react";
 import type { Session } from "../../api";
@@ -148,13 +149,13 @@ export function LessonsView({ session, groups, students, sessions, canEdit }: Pr
 
   return <div className="learningPage">
     <section className="panel learningIntro">
-      <div><p className="eyebrow">Навчальна програма</p><h2>Уроки та матеріали</h2><p>Додавайте теми поступово. Для кожного заняття можна обрати урок або лишити тему порожньою.</p></div>
+      <div><h2>Уроки та матеріали</h2></div>
       <span className="learningCount">{items.length} {items.length === 1 ? "урок" : "уроків"}</span>
     </section>
     {error && <div className="learningError" role="alert">{error}</div>}
     <div className="learningGrid">
       <section className="panel learningCurriculum">
-        <div className="panelHead"><div><p className="eyebrow">Послідовна програма</p><h2>Зміст курсу</h2></div></div>
+        <div className="panelHead"><div><h2>Зміст курсу</h2></div></div>
         {canEdit && <form className="learningLessonForm" onSubmit={submitLesson}>
           <label>Назва уроку<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={240} required placeholder="Наприклад, Основи керування" /></label>
           <label>Короткий план<textarea value={outline} onChange={(event) => setOutline(event.target.value)} rows={2} maxLength={12000} placeholder="Що викладач має пояснити або показати" /></label>
@@ -167,7 +168,7 @@ export function LessonsView({ session, groups, students, sessions, canEdit }: Pr
               {lesson.outline && <p className="learningOutline">{lesson.outline}</p>}
               <div className="learningMaterials">{lesson.materials.map((material) => <div className="learningMaterial" key={material.id}>
                 {material.kind === "link" ? <a href={material.url ?? "#"} target="_blank" rel="noreferrer">↗ {material.title}</a> : <button className="learningTextButton" onClick={() => void openFile(lesson.id, material.id, material.filename)}>↧ {material.title}</button>}
-                {canEdit && <button className="learningRemove" aria-label="Видалити матеріал" onClick={async () => { if (session) { await removeMaterial(lesson.id, material.id, session); await refresh(); } }}>×</button>}
+                {canEdit && <button className="learningRemove" aria-label="Видалити матеріал" onClick={async () => { if (session) { await removeMaterial(lesson.id, material.id, session); await refresh(); } }}><UiIcon name="x" /></button>}
               </div>)}{lesson.materials.length === 0 && <small className="muted">До уроку ще не додані матеріали.</small>}</div>
               {canEdit && <div className="learningMaterialAdd">
                 <label>Назва матеріалу<input value={materialLessonId === lesson.id ? materialTitle : ""} onChange={(event) => { setMaterialLessonId(lesson.id); setMaterialTitle(event.target.value); }} placeholder="Презентація" /></label>
@@ -182,7 +183,7 @@ export function LessonsView({ session, groups, students, sessions, canEdit }: Pr
 
       <div className="learningSide">
         <section className="panel learningPanel">
-          <p className="eyebrow">Проведення заняття</p><h2>Обрати тему</h2><p className="muted">Тема вибирається для конкретного заняття. Якщо її немає в програмі, залиште «Без теми» — відвідування все одно збережеться.</p>
+          <h2>Обрати тему</h2><p className="muted">Тему можна додати після відмітки відвідування.</p>
           <label>Група<select value={sessionFilter} onChange={(event) => setSessionFilter(event.target.value)}><option value="all">Усі групи</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
           <div className="learningSessionList">{visibleSessions.map((lesson) => <div className="learningSessionRow" key={lesson.id}>
             <div><b>{groups.find((group) => group.id === lesson.groupId)?.name ?? "Група"}</b><small>{new Date(lesson.startsAt).toLocaleDateString("uk-UA", { day: "numeric", month: "short" })} · {new Date(lesson.startsAt).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</small></div>
@@ -203,14 +204,14 @@ export function LessonsView({ session, groups, students, sessions, canEdit }: Pr
         </section>
 
         <section className="panel learningPanel">
-          <p className="eyebrow">Поточна група</p><h2>Початковий прогрес</h2><p className="muted">Для групи, яка вже навчалася до запуску CRM, можна одним разом позначити пройдені уроки для її поточних учнів.</p>
+          <h2>Початковий прогрес</h2><p className="muted">Для групи, яка вже навчалася до запуску CRM, можна одним разом позначити пройдені уроки для її поточних учнів.</p>
           <label>Група<select value={selectedGroupId} onChange={(event) => { setSelectedGroupId(event.target.value); setSelectedStudentId(""); }}><option value="">Оберіть групу</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
           <label>Група вже пройшла уроків<input type="number" min="0" max="10000" value={baseline} onChange={(event) => setBaseline(event.target.value)} /></label>
           <button className="search" disabled={!session || !selectedGroupId || !canEdit} onClick={async () => { try { await setGroupBaseline(selectedGroupId, Number(baseline), session!); setError(""); } catch (caught) { setError(caught instanceof Error ? caught.message : "Не вдалося зберегти прогрес групи."); } }}>Зберегти прогрес групи</button>
         </section>
 
         <section className="panel learningPanel">
-          <p className="eyebrow">Індивідуальний прогрес</p><h2>Пройдені та пропущені</h2>
+          <h2>Пройдені та пропущені</h2>
           <label>Учень<select value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)}><option value="">Оберіть учня</option>{studentsForGroup.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>
           {selectedStudentId && <div className="learningProgressList">{progress.map((row) => <label className="learningProgressRow" key={row.lesson_id}>
             <span><b>{row.position}. {row.title}</b><small className={`learningStatus ${row.status}`}>{statusLabels[row.status]}</small></span>

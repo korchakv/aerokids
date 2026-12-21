@@ -121,15 +121,15 @@ export function AttendanceView({
     <article className="panel lessonListPanel">
       <div className="attendanceWeekHead attendanceDayHead">
         <div>
-          <p className="eyebrow">{attendanceDayOffset === 0 ? "Сьогодні" : "Журнал за день"}</p>
+          <p className="eyebrow">Журнал за день</p>
           <h2>{attendanceDay.toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" })}</h2>
         </div>
         <span className="counter">{journalLessons.length}</span>
       </div>
       <div className="attendanceWeekNav attendanceDayNav">
-        <button className="search" aria-label="Попередній день" title="Попередній день" onClick={onPreviousDay}>←</button>
+        <button className="search" aria-label="Попередній день" title="Попередній день" onClick={onPreviousDay}><UiIcon name="back" /></button>
         <button className="search" disabled={attendanceDayOffset === 0} onClick={onToday}>Сьогодні</button>
-        <button className="search" aria-label="Наступний день" title="Наступний день" onClick={onNextDay}>→</button>
+        <button className="search" aria-label="Наступний день" title="Наступний день" onClick={onNextDay}><UiIcon name="forward" /></button>
       </div>
       <div className="lessonList attendanceDailyList">
         {journalLessons.map((lesson) => {
@@ -143,7 +143,7 @@ export function AttendanceView({
           const rowState = completed ? "completed" : inProgress ? "current" : overdue ? "missed" : nearest ? "nearest" : "planned";
           const endTime = new Date(end).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
           const summary = completed
-            ? `Відмічено · ${lesson.attendancePresent ?? 0} є · ${lesson.attendanceAbsent ?? 0} нема`
+            ? `Присутні · ${lesson.attendancePresent ?? 0} / Відсутні · ${lesson.attendanceAbsent ?? 0}`
             : inProgress
               ? `Зараз · до ${endTime}`
               : overdue
@@ -160,8 +160,8 @@ export function AttendanceView({
               <strong>{new Date(lesson.startsAt).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</strong>
               <small>до {endTime}</small>
             </time>
-            <span><b>{group?.name ?? "Група"}</b><small>{summary}</small></span>
-            <i className={"lessonStateBadge " + rowState}>{completed ? "✓ Відмічено" : inProgress ? "Зараз" : overdue ? "! Відмітити" : nearest ? "Найближче" : "Заплановано"}</i>
+            <span><b>{group?.name ?? "Група"}</b>{completed && <small>{summary}</small>}</span>
+            <i className={"lessonStateBadge " + rowState}>{completed ? "Відмічено" : inProgress ? "Зараз" : overdue ? "Відмітити" : nearest ? "Найближче" : "Заплановано"}</i>
           </button>;
         })}
         {journalLessons.length === 0 && <div className="emptyState compactEmpty">На цей день занять немає.</div>}
@@ -169,8 +169,8 @@ export function AttendanceView({
       {completedAttendanceLessons.length > 0 && pendingAttendanceLessons.length > 0 && <div className="attendanceCompletedHint">Відмічені заняття автоматично переходять униз списку.</div>}
     </article>
 
-    <article className="panel attendancePanel" id="attendance-details" tabIndex={-1} aria-label="Журнал заняття">
-      {lessonSaveNotice && <div className="lessonSaveNotice">✓ Збережено</div>}
+    {(selectedLesson || focusedAttendanceStudentId || lessonSaveNotice) && <article className="panel attendancePanel" id="attendance-details" tabIndex={-1} aria-label="Журнал заняття">
+      {lessonSaveNotice && <div className="lessonSaveNotice"><UiIcon name="check" size={16} /> Збережено</div>}
       {focusedAttendanceStudentId ? <div className="studentAttendanceOverview">
         <div className="studentAttendanceHero">
           <button className="lessonBackButton" onClick={onCloseStudentHistory}><UiIcon name="back" size={16} /><span>До журналу занять</span></button>
@@ -194,7 +194,7 @@ export function AttendanceView({
             <span><b>{row.topic || "Заняття"}</b><small>{row.group_name} · {row.duration_minutes} хв</small></span>
             <span><b className={"protocolStatus " + row.status}>{attendanceStatusLabel(row.status)}</b></span>
             <span className="protocolNote">{row.note || "—"}</span>
-            <button className="link" onClick={() => onOpenLesson(row.session_id)}>Заняття →</button>
+            <button className="link" onClick={() => onOpenLesson(row.session_id)}>Заняття <UiIcon name="forward" size={15} /></button>
           </div>)}
         </div>
       </div> : selectedLesson && <>
@@ -227,8 +227,8 @@ export function AttendanceView({
               return <div id={"attendance-student-" + student.id} className={"attendanceRow " + (!value ? "unmarked " : "") + (focusedAttendanceStudentId === student.id ? "focusedStudent" : "")} key={student.id}>
                 <span className="studentIdentity"><i>{student.child[0]}</i><b>{student.child}{student.bookingKind && <small>{student.bookingKind === "moved" ? "Перенесено · списання за присутність" : "Разовий запис"}</small>}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small>{value && <small>Прогноз · {student.id in balances ? balance + " → " + projected : debit ? "−1 заняття" : "без списання"}</small>}</b>{!value && <em className="unmarkedBadge">Не відмічено</em>}</span>
                 <div className="attendanceButtons">
-                  <button className={value === "present" ? "active present" : ""} onClick={() => onMarkAttendance(student.id, "present")}>✓ Є</button>
-                  <button className={value === "absent" ? "active absent" : ""} onClick={() => onMarkAttendance(student.id, "absent")}>Нема</button>
+                  <button className={value === "present" ? "active present" : ""} onClick={() => onMarkAttendance(student.id, "present")}>Присутній</button>
+                  <button className={value === "absent" ? "active absent" : ""} onClick={() => onMarkAttendance(student.id, "absent")}>Відсутній</button>
                   <button className={value === "excused" ? "active excused" : ""} onClick={() => onMarkAttendance(student.id, "excused")}>Поважна причина</button>
                 </div>
                 {student.bookingKind !== "moved" && value === "absent" && <label><input type="checkbox" checked={!!consumption[selectedLesson.id]?.[student.id]} onChange={e=>onConsume(student.id,e.target.checked)}/> Списати заняття</label>}
@@ -269,6 +269,6 @@ export function AttendanceView({
           </div>
         </div>}
       </>}
-    </article>
+    </article>}
   </section>;
 }

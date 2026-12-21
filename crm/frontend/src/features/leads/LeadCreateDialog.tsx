@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon";
+import { DialogSurface } from "../../components/DialogSurface";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { parseLeadMessage } from "./parseLeadMessage";
 import type { IntakeDuplicateMatch } from "../../api";
@@ -110,9 +112,9 @@ export function LeadCreateDialog({
   );
 
   return <div className="modalBackdrop">
-    <div className="groupModal leadCreateModal" data-testid="lead-create-dialog" onClick={(event) => event.stopPropagation()}>
-      <button className="drawerClose" aria-label="Закрити нову заявку" onClick={onClose}>×</button>
-      <p className="eyebrow">Нова заявка</p><h2>Додати дитину</h2>
+    <DialogSurface aria-label="Нова заявка" className="groupModal leadCreateModal" data-testid="lead-create-dialog" onClick={(event) => event.stopPropagation()}>
+      <button className="drawerClose" aria-label="Закрити нову заявку" onClick={onClose}><UiIcon name="x" /></button>
+      <h2>Нова заявка</h2>
       <label>Телефон відповідального *<input autoFocus type="tel" inputMode="tel" autoComplete="tel" maxLength={19} className={leadPhone && uaPhoneError(leadPhone) ? "inputInvalid" : ""} value={leadPhone} onChange={(event) => setLeadPhone(event.target.value)} onBlur={() => { if (normalizeUaPhone(leadPhone)) setLeadPhone(formatUaPhone(leadPhone)); }} placeholder="+380 67 123 45 67" />{leadPhone && uaPhoneError(leadPhone) && <small className="fieldError">{uaPhoneError(leadPhone)}</small>}</label>
       <details className="entryTools">
         <summary>Вставити повідомлення</summary>
@@ -127,7 +129,7 @@ export function LeadCreateDialog({
         <small>{likelyDuplicate ? "Схоже, це вже існуюча дитина. Перевірте картку, щоб не створювати дубль." : "Можливо, це інша дитина з тієї самої сім’ї. Створення дозволено, але перевірте збіг."}</small>
         <div className="duplicateMatches">{duplicateMatches.slice(0, 4).map((match) => <button type="button" className="duplicateMatch" key={match.student_id} onClick={() => onOpenDuplicate(match)}>
           <span><b>{match.first_name} {match.last_name ?? ""}</b><small>{match.age ?? "—"} років · {crmStatusLabel(match.crm_status)}</small><small>{match.contact_name ?? "Контакт не вказано"}{match.contact_phone ? " · " + formatUaPhone(match.contact_phone) : ""}</small></span>
-          <strong>Перейти та перевірити →</strong>
+          <strong>Перевірити картку <UiIcon name="forward" size={16} /></strong>
         </button>)}</div>
       </div>}
         <label>Ім’я дитини *<input className={leadChildName && personNameError(leadChildName, "Ім’я дитини") ? "inputInvalid" : ""} value={leadChildName} maxLength={120} onChange={(event) => setLeadChildName(event.target.value)} placeholder="Максим" />{leadChildName && personNameError(leadChildName, "Ім’я дитини") && <small className="fieldError">{personNameError(leadChildName, "Ім’я дитини")}</small>}</label>
@@ -154,6 +156,6 @@ export function LeadCreateDialog({
         setSaving(true);
         try { await onCreate(); } finally { setSaving(false); }
       }}>{saving ? "Зберігаємо…" : duplicateChecking ? "Перевіряємо номер…" : likelyDuplicate ? "Перевірте існуючу картку" : "Створити заявку"}</button>
-    </div>
+    </DialogSurface>
   </div>;
 }

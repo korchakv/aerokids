@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import { useEffect, useMemo, useState } from "react";
 import { apiEnabled, apiGet, apiPost, apiPut, type Session } from "../../api";
 import type { Lead } from "../leads/model";
@@ -46,8 +47,8 @@ export function PotentialGroupsPanel({ waiting, leads, session, canManage, onCre
     setGenerated(true);
   };
   return <section className="potentialGroupsSection" aria-labelledby="potential-groups-title">
-    <div className="potentialGroupsHead"><div><p className="eyebrow">Підбір → графік → погодження → група</p><h2 id="potential-groups-title">Потенційні групи</h2><p>Одна картка — один склад дітей. Оберіть графік, збережіть пропозицію та узгодьте її з батьками.</p></div>
-      <button className="primary" disabled={!canManage || loading || !session} onClick={generate}>Підібрати групи</button></div>
+    <div className="potentialGroupsHead"><div><h2 id="potential-groups-title">Потенційні групи</h2><p>Одна картка — один склад дітей. Оберіть графік, збережіть пропозицію та узгодьте її з батьками.</p></div>
+      <button className="primary" disabled={!canManage || loading || !session || candidates.length < 2} onClick={generate}>Підібрати групи</button></div>
     <div className="potentialGroupsMeta"><span>Кандидатів: <b>{candidates.length}</b></span><span>Потрібно уточнити дані: <b>{incomplete.length}</b></span><span>Ціль: <b>6 дітей</b> · максимум 8</span></div>
     <details className="potentialGroupsIncomplete"><summary>Налаштування підбору{expanded ? " · розширений пошук" : " · очікують групу"}</summary><div className="potentialGroupsActions">
       <label>Учні<select value={expanded ? "expanded" : "waiting"} onChange={(e) => setExpanded(e.target.value === "expanded")}><option value="waiting">Очікують групу</option><option value="expanded">Розширити пошук: нові, пробні, відкладені</option></select></label>
@@ -58,7 +59,7 @@ export function PotentialGroupsPanel({ waiting, leads, session, canManage, onCre
     {error && <div className="registryError" role="alert">{error}</div>}
     {loading && <p role="status">Завантажуємо пропозиції…</p>}
     {generated && !visibleDrafts.length && <p role="status">Нових сумісних складів немає. Збережені пропозиції та відповіді батьків залишились. За потреби розширте пошук.</p>}
-    {!loading && !all.length && !generated && <p>Натисніть «Підібрати групи», щоб знайти сумісних дітей.</p>}
+    {!loading && !all.length && !generated && candidates.length < 2 && <p>Для підбору потрібно щонайменше двоє дітей. Можна розширити пошук у налаштуваннях.</p>}
     <div className="potentialProposalList">{all.map((p, i) => <ProposalCard key={`${p.id}:${p.version}`} proposal={p} index={i + 1} leads={leads} candidates={candidates} all={all} tolerance={tolerance} canManage={canManage} session={session} onSaved={(updated) => setSaved((items) => [updated, ...items.filter((s) => s.id !== updated.id)])} onCreateGroup={onCreateGroup} />)}</div>
     {saved.some((p) => p.formed_group_id) && <details className="potentialGroupsIncomplete"><summary>Створені з пропозицій групи · {saved.filter((p) => p.formed_group_id).length}</summary><p>Погодження збережені. Створені групи доступні в основному списку вище.</p></details>}
   </section>;
@@ -130,8 +131,8 @@ function ProposalCard({ proposal, leads, candidates, all, tolerance, index, sess
     {editing && <fieldset disabled={!canManage || busy} className="potentialScheduleEditor"><div className="potentialProposalSlots">{selected.map((slot, i) => <div className="potentialProposalSlot" key={i}>
       <WeekdayPicker value={slot.weekday} onChange={(weekday) => changeSchedule(selected.map((s, j) => j === i ? { ...s, weekday, exact_match: false } : s))} />
       <TimeSelect label="Початок" value={slot.start_time.slice(0, 5)} onChange={(start_time) => { if (toMinutes(start_time) > 1379) { setError("Оберіть початок до 23:00, щоб заняття завершилося цього дня"); return; } setError(""); changeSchedule(selected.map((s, j) => j === i ? { ...s, start_time, end_time: clock(toMinutes(start_time) + 60), exact_match: false } : s)); }} />
-      <span>До {slot.end_time.slice(0, 5)} <button className="link" aria-label={`Прибрати ${DAYS[slot.weekday]}`} onClick={() => changeSchedule(selected.filter((_, j) => j !== i))}>×</button></span>
-    </div>)}</div>{selected.length < 7 && <button className="search" onClick={() => { const weekday = DAYS.findIndex((_, d) => !selected.some((s) => s.weekday === d)); changeSchedule([...selected, { weekday, start_time: "17:00", end_time: "18:00", exact_match: false }]); }}>+ Додати день</button>}</fieldset>}
+      <span>До {slot.end_time.slice(0, 5)} <button className="link" aria-label={`Прибрати ${DAYS[slot.weekday]}`} onClick={() => changeSchedule(selected.filter((_, j) => j !== i))}><UiIcon name="x" /></button></span>
+    </div>)}</div>{selected.length < 7 && <button className="search" onClick={() => { const weekday = DAYS.findIndex((_, d) => !selected.some((s) => s.weekday === d)); changeSchedule([...selected, { weekday, start_time: "17:00", end_time: "18:00", exact_match: false }]); }}><UiIcon name="plus" size={16} /> Додати день</button>}</fieldset>}
     {selected.length > 0 && <div className="potentialFitSummary"><span>Підходить: {children.filter((l) => ["preferred", "possible"].includes(fit(l))).length}</span><span>Уточнити: {children.filter((l) => ["approximate", "unknown"].includes(fit(l))).length}</span><span>Не підходить: {children.filter((l) => fit(l) === "conflict").length}</span><small>Збіг із побажаннями не замінює підтвердження батьків.</small></div>}
     {checking && <small role="status">Перевіряємо зайнятість локації…</small>}{previewError && <p className="registryError">{previewError}</p>}{conflicts.length > 0 && <details className="potentialConflict" open><summary>Конфлікти розкладу · {conflicts.length}</summary>{conflicts.map((c) => <p key={c}>{c}</p>)}</details>}
     <details className="potentialPeople"><summary>Учні та відповіді батьків · погоджено {members.filter((m) => m.response === "agreed").length}/{members.length}</summary>

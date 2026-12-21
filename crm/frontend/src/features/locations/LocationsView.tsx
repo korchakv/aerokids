@@ -27,8 +27,8 @@ export function LocationsView({
 
   return <section className="locationsLayout">
     <div className="panelHead locationsHead">
-      <div><p className="eyebrow">Мережа</p><h2>Локації школи</h2></div>
-      {canManageLocations && <button className="primary" onClick={onCreate}>+ Додати локацію</button>}
+      <div><h2>Локації школи</h2></div>
+      {canManageLocations && <button className="primary" onClick={onCreate}><UiIcon name="plus" size={16} /> Додати локацію</button>}
     </div>
     <div className="locationCards">
       {locations.map((location) => {

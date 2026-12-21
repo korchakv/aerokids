@@ -1,3 +1,4 @@
+import { DialogSurface } from "../../components/DialogSurface";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { AuditHistory } from "../../components/AuditHistory";
 import { AvailabilityWindowEditor, DateTimeEditor, type AvailabilityWindowDraft } from "../../components/ScheduleEditors";
@@ -257,6 +258,8 @@ export function LeadDrawer(props: LeadDrawerProps) {
     auditEventLabel,
     auditEventDetail
   } = props;
+  const [enrollmentType, setEnrollmentType] = useState("schedule");
+  const inWorkflow = Boolean(leadEditing || preferenceMode || trialMode || postTrialMode || leadEnrollmentOpen);
   const [newComment, setNewComment] = useState("");
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentBody, setEditingCommentBody] = useState("");
@@ -283,10 +286,9 @@ export function LeadDrawer(props: LeadDrawerProps) {
     }
   };
 
-
   return <div className="drawerBackdrop leadDrawerBackdrop" onClick={() => { setSelectedId(null); setLeadEditing(false); setLeadActionsOpen(false); setLeadEnrollmentOpen(false); }}>
-        <aside className="drawer leadDrawer" data-testid="lead-drawer" onClick={(e) => e.stopPropagation()}>
-          <button className="drawerClose" aria-label="Закрити картку заявки" onClick={() => { setSelectedId(null); setLeadEditing(false); setLeadActionsOpen(false); setLeadEnrollmentOpen(false); }}>×</button>
+        <DialogSurface as="aside" aria-label="Картка заявки" className="drawer leadDrawer" data-testid="lead-drawer" onClick={(e) => e.stopPropagation()}>
+          <button className="drawerClose" aria-label="Закрити картку заявки" onClick={() => { setSelectedId(null); setLeadEditing(false); setLeadActionsOpen(false); setLeadEnrollmentOpen(false); }}><UiIcon name="x" /></button>
           <p className="eyebrow">Картка заявки</p>
           <div className="leadDrawerTitleRow">
             <div className="leadDrawerIdentity">
@@ -294,13 +296,13 @@ export function LeadDrawer(props: LeadDrawerProps) {
                 <h2>{selected.child}</h2>
                 <p className="leadDrawerMeta"><span>{selected.age} років</span><i aria-hidden="true">·</i><span>{leadSourceLabel(selected.source)}</span></p>
               </div>
-              {canManageLeads && <button className="leadEditIcon" type="button" aria-label="Редагувати заявку" title="Редагувати заявку" onClick={beginLeadEdit}><UiIcon name="edit" size={14} /></button>}
+              {canManageLeads && !inWorkflow && <button className="leadEditIcon" type="button" aria-label="Редагувати заявку" title="Редагувати заявку" onClick={beginLeadEdit}><UiIcon name="edit" size={14} /></button>}
             </div>
           </div>
           {leadEditing && <div className="leadEditPanel">
             <div className="leadEditPanelHead">
               <div><b>Редагування заявки</b><small>Основні дані дитини та контакт.</small></div>
-              <button type="button" aria-label="Закрити редагування" onClick={() => setLeadEditing(false)}><UiIcon name="x" size={15} /></button>
+
             </div>
             <div className="formTwo">
               <label>Ім’я дитини<input autoFocus value={leadEditFirstName} onChange={(e) => setLeadEditFirstName(e.target.value)} /></label>
@@ -329,28 +331,31 @@ export function LeadDrawer(props: LeadDrawerProps) {
               <button className="primary" type="button" disabled={leadEditSaving || !leadEditFirstName.trim() || !leadEditContactName.trim() || !leadEditPhone.trim()} onClick={saveLeadDetails}>{leadEditSaving ? "Зберігаємо…" : "Зберегти зміни"}</button>
             </div>
           </div>}
-          <div className="contactCard"><span>Контакт</span><b>{selected.parent}</b><a href={"tel:" + selected.phone.replace(/\s/g, "")}>{selected.phone}</a></div>
-          {canManageLeads && selected.trialResult !== "no_show" && (selected.status === "Зв'язались" || selected.trialResult === "cancelled") && trialMode !== "schedule" && <button type="button" className="primary full" onClick={beginTrialScheduling}>{selected.trialResult === "cancelled" ? "Перезаписати на пробне" : "Записати на пробне"}</button>}
+          {!leadEditing && <div className="contactCard"><span>Контакт</span><b>{selected.parent}</b><a href={"tel:" + selected.phone.replace(/\s/g, "")}>{selected.phone}</a></div>}
+          {!inWorkflow && canManageLeads && selected.status === "Зв'язались" && !["cancelled","no_show"].includes(selected.trialResult ?? "") &&
+            <button type="button" className="primary full desktopLeadStep" onClick={beginTrialScheduling}>Записати на пробне</button>}
+          {!inWorkflow && canManageLeads && !["no_show","cancelled"].includes(selected.trialResult ?? "") && (selected.status === "Нова" || selected.status === "Пробне заплановано") &&
+            <button type="button" className="primary full desktopLeadStep" onClick={handleLeadPrimaryAction}>{leadPrimaryActionLabel(selected)}</button>}
           {selected.status === "Пробне заплановано" && selected.trialResult === "scheduled" && selected.trialAt && trialMode !== "schedule" && <div className="trialSummary">
-            <div className="trialSummaryHeader"><span>Коли і де</span>{canManageLeads && <button type="button" className="leadEditIcon" aria-label="Змінити дату, час і локацію пробного" title="Редагувати запис на пробне" onClick={beginTrialScheduling}><UiIcon name="edit" size={14} /></button>}</div>
+            <div className="trialSummaryHeader"><span>Коли і де</span>{!inWorkflow && canManageLeads && <button type="button" className="leadEditIcon" aria-label="Змінити дату, час і локацію пробного" title="Редагувати запис на пробне" onClick={beginTrialScheduling}><UiIcon name="edit" size={14} /></button>}</div>
             <b>{new Date(selected.trialAt).toLocaleString("uk-UA", { weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(/^./, (character) => character.toLocaleUpperCase("uk-UA"))}</b>
             <small>{selected.trialLocation ?? "Локацію не вказано"}</small>
             {selected.trialLessonSessionId && <small>Разом із заняттям групи «{groups.find((group) => group.id === lessons.find((lesson) => lesson.id === selected.trialLessonSessionId)?.groupId)?.name ?? "група"}»</small>}
           </div>}
-          {selected.trialResult === "no_show" && !["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && trialMode !== "complete" && trialMode !== "schedule" && <div className="resultCard noShowCard">
+          {!inWorkflow && selected.trialResult === "no_show" && !["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && <div className="resultCard noShowCard">
             <span>Не прийшли на пробне</span>
             <b>Потрібен повторний контакт</b>
             {selected.teacherNotes && <p>{selected.teacherNotes}</p>}
-            <small>Заявка залишається активною. Можна перезаписати пробне або закрити її після контакту.</small>
+
             {canManageLeads && <button type="button" className="inlineEditLink" onClick={beginTrialResult}>Змінити причину неявки</button>}
             <div className="postTrialActions">
-              <button className="primary" onClick={beginTrialScheduling}>Перезаписати пробне</button>
+              <button className="primary desktopLeadStep" onClick={beginTrialScheduling}>Перезаписати пробне</button>
               <button className="search" onClick={beginLeadFollowUp}>Передзвонити пізніше</button>
               <button className="search" onClick={() => beginLeadClose("no_response")}>Закрити заявку</button>
             </div>
           </div>}
           {trialMode === "complete" && <div id="lead-trial-result-workflow" className="workflowBox leadWorkflowBox">
-            <div className="workflowHead"><h3>{leadProcedureTarget === "no_show" ? "Зафіксувати пропущене пробне" : "Результат пробного"}</h3><button type="button" aria-label="Закрити форму результату" onClick={() => { setTrialMode(null); setLeadProcedureTarget(null); }}>×</button></div>
+            <div className="workflowHead"><h3>{leadProcedureTarget === "no_show" ? "Зафіксувати пропущене пробне" : "Результат пробного"}</h3><button type="button" aria-label="Закрити форму результату" onClick={() => { setTrialMode(null); setLeadProcedureTarget(null); }}><UiIcon name="x" /></button></div>
             {!selected.trialId && <><DateTimeEditor label="Коли було пробне" value={trialAt} onChange={setTrialAt} />{activeLocations.length === 1 ? <label>Локація<div className="singleLocationField">{activeLocations[0].name}</div></label> : <label>Локація<select value={trialLocationId} onChange={(e) => setTrialLocationId(e.target.value)}><option value="">Без локації</option>{activeLocations.map((location) => <option value={location.id} key={location.id}>{location.name}</option>)}</select></label>}</>}
             <label>{leadProcedureTarget === "no_show" ? "Причина пропуску пробного" : "Коментар викладача"}<textarea value={teacherNotes} onChange={(e) => setTeacherNotes(e.target.value)} placeholder={leadProcedureTarget === "no_show" ? "Наприклад: дитина захворіла або не змогла приїхати" : "Що сподобалось, як дитина справилась"} /></label>
             {leadProcedureTarget === "no_show" && <small className="softPreferenceHint">Причина збережеться в історії коментарів.</small>}
@@ -361,7 +366,7 @@ export function LeadDrawer(props: LeadDrawerProps) {
           </div>}
 
           {trialMode === "schedule" && <div id="lead-trial-workflow" data-testid="lead-trial-workflow" className="workflowBox leadWorkflowBox">
-            <div className="workflowHead"><h3>{selected.trialResult === "scheduled" ? "Редагувати запис на пробне" : "Запис на пробне"}</h3><button type="button" aria-label="Закрити форму запису" onClick={() => setTrialMode(null)}>×</button></div>
+            <div className="workflowHead"><h3>{selected.trialResult === "scheduled" ? "Редагувати запис на пробне" : "Запис на пробне"}</h3><button type="button" aria-label="Закрити форму запису" onClick={() => setTrialMode(null)}><UiIcon name="x" /></button></div>
             <DateTimeEditor label="Дата і час" value={trialAt} onChange={onTrialAtChange} />
             <label>До заняття групи <small>(необов’язково)</small><select value={trialLessonSessionId} onChange={(event) => onTrialLessonSessionChange(event.target.value)}>
               <option value="">Окреме пробне</option>
@@ -377,14 +382,15 @@ export function LeadDrawer(props: LeadDrawerProps) {
             {trialLessonSessionId && <small className="softPreferenceHint">Пробне буде відображатися в картці обраного заняття групи.</small>}
             <button className="primary full" onClick={scheduleTrial}>Підтвердити пробне</button>
           </div>}
-          {selectedMissingDetails.length > 0 && <div className="leadCompletenessNotice">
+          {!inWorkflow && selectedMissingDetails.length > 0 && <div className="leadCompletenessNotice">
             <div><span className="leadCompletenessIcon">!</span><p><b>Картку варто доповнити</b><small>Не заповнено: {selectedMissingDetails.join(", ")}.</small></p></div>
             {canManageLeads && <button type="button" onClick={beginLeadEdit}>Доповнити</button>}
           </div>}
           {selected.nextContactAt && (() => { const action = leadActionMeta(selected); const overdue = dateValue(selected.nextContactAt) < Date.now(); return <div className={"noteBox followUpBox actionReminder " + action.type + (overdue ? " overdue" : "")}><span className="actionReminderLabel"><i>{overdue ? "!" : action.icon}</i>{overdue ? "Прострочений контакт" : action.label}</span><p>{new Date(selected.nextContactAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p>{canManageLeads && <button type="button" className="inlineEditLink" onClick={beginLeadFollowUp}>Змінити нагадування</button>}</div>; })()}
           {["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && <div className="noteBox closedLeadBox"><span>Заявку закрито</span><p><b>{selected.status}</b>{selected.closeReason ? " · " + closeReasonLabel(selected.closeReason) : ""}</p>{selected.closeNote && <p>{selected.closeNote}</p>}{canManageLeads && <button type="button" className="inlineEditLink" onClick={() => beginLeadClose()}>Редагувати причину та коментар</button>}<button className="search reopenLead" onClick={reopenLead}>Повернути в роботу</button></div>}
+          {!inWorkflow && <>
           <section className="leadCommentHistory" aria-label="Історія коментарів">
-            <header><b>Історія коментарів</b><small>Нові коментарі додаються окремо</small></header>
+            <header><b>Історія коментарів</b></header>
             {leadCommentsLoading ? <p className="leadCommentsEmpty">Завантажуємо історію…</p> : leadComments.length === 0 ? <p className="leadCommentsEmpty">Коментарів ще немає.</p> : <ol>
               {leadComments.slice().reverse().map((comment) => {
                 const kind = leadCommentKind(comment.kind);
@@ -394,7 +400,7 @@ export function LeadDrawer(props: LeadDrawerProps) {
               </li>;
               })}
             </ol>}
-            {canManageLeads && <div className="leadCommentAdd"><label htmlFor="lead-comment-new">Додати коментар</label><textarea id="lead-comment-new" value={newComment} onChange={(event) => setNewComment(event.target.value)} maxLength={5000} placeholder="Запишіть домовленість або нову інформацію…" /><button type="button" className="primary" disabled={leadCommentSaving || !newComment.trim()} onClick={() => void addComment()}>{leadCommentSaving ? "Зберігаємо…" : "Додати коментар"}</button></div>}
+            {canManageLeads && <div className="leadCommentAdd"><label htmlFor="lead-comment-new">Новий коментар</label><textarea id="lead-comment-new" value={newComment} onChange={(event) => setNewComment(event.target.value)} maxLength={5000} placeholder="Запишіть домовленість або нову інформацію…" /><button type="button" className="primary" disabled={leadCommentSaving || !newComment.trim()} onClick={() => void addComment()}>{leadCommentSaving ? "Зберігаємо…" : "Додати коментар"}</button></div>}
             {commentError && <p className="leadCommentError" role="alert">{commentError}</p>}
           </section>
 
@@ -402,12 +408,13 @@ export function LeadDrawer(props: LeadDrawerProps) {
             <div><span>Бажана локація</span><b>{selected.preferredLocationName ?? "Не вказано"}</b></div>
             <div><span>Бажаний час</span><b>{availabilityLabel(selected.availability ?? [])}</b></div>
             <div><span>Шкільна зміна</span><b>{preferenceSchoolShift === "first" ? "І зміна" : preferenceSchoolShift === "second" ? "ІІ зміна" : preferenceSchoolShift === "other" ? "Інше" : "Не вказано"}</b></div>
-            <button className="search" onClick={() => setPreferenceMode((value) => !value)}>{preferenceMode ? "Скасувати" : "Змінити"}</button>
+            <button className="search" onClick={() => setPreferenceMode((value) => !value)}>Змінити побажання</button>
           </div>
 
+          </>}
           {preferenceMode && <div className="workflowBox">
-            <div className="workflowHead"><h3>Побажання щодо графіка</h3><button onClick={() => setPreferenceMode(false)}>×</button></div>
-            <p className="softPreferenceHint">В одному записі можна вибрати кілька днів і один часовий проміжок, наприклад Пн / Ср / Пт · 17:00–19:00. Для іншого дня або іншого часу додайте ще один запис.</p>
+            <div className="workflowHead"><h3>Побажання щодо графіка</h3><button type="button" aria-label="Закрити форму" onClick={() => setPreferenceMode(false)}><UiIcon name="x" /></button></div>
+            <p className="softPreferenceHint">Дні з однаковим часом можна обрати разом.</p>
             <label>Шкільна зміна<select value={preferenceSchoolShift} onChange={(event) => setPreferenceSchoolShift(event.target.value as "first" | "second" | "other" | "")}><option value="">Не вказано</option><option value="first">І зміна</option><option value="second">ІІ зміна</option><option value="other">Інше</option></select></label>
             {activeLocations.length === 1
               ? <label>Бажана локація<div className="singleLocationField">{activeLocations[0].name}</div></label>
@@ -419,71 +426,70 @@ export function LeadDrawer(props: LeadDrawerProps) {
             <button className="primary full" disabled={preferenceSaving || availabilityWindows.some((x) => x.weekdays.length === 0 || x.end_time <= x.start_time)} onClick={saveStudentPreferences}>{preferenceSaving ? "Зберігаємо…" : "Зберегти побажання"}</button>
           </div>}
 
-
-
-
-
-
-
-          {selected.trialResult === "completed" && <div className="resultCard postTrialCard">
+          {!inWorkflow && selected.trialResult === "completed" && <div className="resultCard postTrialCard">
             <span>Пробне пройдено</span>
             {selected.teacherNotes && <p>{selected.teacherNotes}</p>}
             {canManageLeads && <button type="button" className="inlineEditLink" onClick={beginTrialResult}>Редагувати результат пробного</button>}
-            {selected.status === "Після пробного" && <>
-              <small>Зафіксуйте рішення сім’ї. До «Очікує групу» дитина переходить тільки після підтвердження.</small>
-              <div className="postTrialActions">
+            {selected.status === "Після пробного" && canManageLeads && <>
+
+              <div className="postTrialActions desktopLeadStep">
                 <button className="primary" onClick={() => saveLeadOutcome("waiting_for_group")}>Готові навчатися</button>
                 <button className="search" onClick={beginLeadFollowUp}>Ще думають</button>
                 <button className="search dangerSoft" onClick={() => beginLeadClose("declined")}>Не хочуть продовжувати</button>
               </div>
             </>}
-            {selected.status === "Очікує групу" && <><small>Готові навчатися · можна зарахувати в групу або без групи.</small>{canManageLeads && <button type="button" className="primary full" onClick={beginLeadEnrollment}>Зарахувати учня</button>}</>}
+            {selected.status === "Очікує групу" && <><small className="desktopLeadStep">Готові навчатися · можна зарахувати в групу або без групи.</small>{canManageLeads && <button type="button" className="primary full desktopLeadStep" onClick={beginLeadEnrollment}>Зарахувати учня</button>}</>}
           </div>}
 
           {leadEnrollmentOpen && <div id="lead-enrollment-workflow" data-testid="lead-enrollment-workflow" className="workflowBox leadWorkflowBox leadDirectEnrollmentStep">
-            <div className="workflowHead"><h3>Зарахувати учня</h3><button onClick={() => { setLeadEnrollmentOpen(false); setLeadEnrollmentGroupId(""); }}>×</button></div>
-            {props.personalSchedule}
-            {props.personalSchedule && <div className="enrollmentOr"><span>або зарахувати без вибору годин</span></div>}
-            <p className="softPreferenceHint">Учень може навчатися в групі або окремо. Група та локація не є обов’язковими.</p>
+            <div className="workflowHead"><h3>Зарахувати учня</h3><button type="button" aria-label="Закрити форму" onClick={() => { setLeadEnrollmentOpen(false); setEnrollmentType("schedule"); setLeadEnrollmentGroupId(""); }}><UiIcon name="x" /></button></div>
+            <label>Спосіб зарахування
+              <select value={props.personalSchedule ? enrollmentType : enrollmentType === "schedule" ? "group" : enrollmentType}
+                onChange={e => { setEnrollmentType(e.target.value); setLeadEnrollmentGroupId(""); }}>
+                {props.personalSchedule && <option value="schedule">Вибрати дні й години</option>}
+                <option value="group">Усі заняття однієї групи</option>
+                <option value="individual">Без групи</option>
+              </select>
+            </label>
+            {enrollmentType === "schedule" && props.personalSchedule ? props.personalSchedule :
+              enrollmentType === "individual" ?
+                <button type="button" className="primary full" disabled={leadEnrollmentSaving} onClick={enrollLeadWithoutGroup}>
+                  {leadEnrollmentSaving ? "Зараховуємо…" : "Зарахувати без групи"}
+                </button> : <>
             <label>Група<select value={leadEnrollmentGroupId} onChange={(e) => setLeadEnrollmentGroupId(e.target.value)}>
               <option value="">Оберіть групу</option>
               {groups.filter((group) => group.members.length < group.capacity).map((group) => <option value={group.id} key={group.id}>{group.name} · {group.schedule} · {group.location} · вільно {group.capacity - group.members.length}</option>)}
             </select></label>
-            <button className="search full createGroupInline" onClick={() => openGroupCreation("lead")}>+ Створити нову групу</button>
+            <button className="search full createGroupInline" onClick={() => openGroupCreation("lead")}><UiIcon name="plus" size={16} /> Створити нову групу</button>
             {groups.length > 0 && groups.every((group) => group.members.length >= group.capacity) && <div className="emptyState compactEmpty">Немає груп із вільними місцями.</div>}
             <button className="primary full" disabled={!leadEnrollmentGroupId || leadEnrollmentSaving} onClick={enrollLeadDirectly}>{leadEnrollmentSaving ? "Зараховуємо…" : "Зарахувати в групу"}</button>
-            <div className="enrollmentOr"><span>або</span></div>
-            <button className="search full enrollWithoutGroup" disabled={leadEnrollmentSaving} onClick={enrollLeadWithoutGroup}>
-              <b>Зарахувати без групи</b>
-              <small>Для індивідуальних або онлайн-занять. Групу й локацію можна додати пізніше.</small>
-            </button>
+            </>}
           </div>}
 
-          {selected.status === "Очікує групу" && selected.trialResult !== "completed" && canManageLeads && <div className="resultCard waitingEnrollmentCard"><span>Очікує групу</span><b>Готові навчатися</b><small>Оберіть групу або зарахуйте без групи.</small><button type="button" className="primary full" onClick={beginLeadEnrollment}>Зарахувати учня</button></div>}
+          {!inWorkflow && selected.status === "Очікує групу" && !["completed","cancelled","no_show"].includes(selected.trialResult ?? "") && canManageLeads && <div className="resultCard waitingEnrollmentCard desktopLeadStep"><span>Очікує групу</span><b>Готові навчатися</b><small>Оберіть групу або зарахуйте без групи.</small><button type="button" className="primary full desktopLeadStep" onClick={beginLeadEnrollment}>Зарахувати учня</button></div>}
 
-
-          {selected.trialResult === "cancelled" && !["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && <div className="resultCard cancelledTrialCard">
+          {!inWorkflow && selected.trialResult === "cancelled" && !["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && <div className="resultCard cancelledTrialCard">
             <span>Пробне скасовано</span>
             <b>Потрібно узгодити нову дату</b>
             {selected.teacherNotes && <p>{selected.teacherNotes}</p>}
-            <small>Заявка залишається в роботі. Можна перезаписати пробне, поставити наступний контакт або закрити заявку.</small>
+
             {canManageLeads && <button type="button" className="inlineEditLink" onClick={beginTrialResult}>Редагувати результат пробного</button>}
             <div className="postTrialActions">
-              <button className="primary" onClick={() => setTrialMode("schedule")}>Перезаписати пробне</button>
+              <button className="primary desktopLeadStep" onClick={beginTrialScheduling}>Перезаписати пробне</button>
               <button className="search" onClick={beginLeadFollowUp}>Передзвонити пізніше</button>
               <button className="search" onClick={() => beginLeadClose("declined")}>Закрити заявку</button>
             </div>
           </div>}
 
           {postTrialMode === "thinking" && <div id="lead-followup-workflow" className="workflowBox leadWorkflowBox">
-            <div className="workflowHead"><h3>{selected.trialResult === "no_show" || selected.trialResult === "cancelled" ? "Передзвонити пізніше" : "Ще думають"}</h3><button onClick={() => setPostTrialMode(null)}>×</button></div>
+            <div className="workflowHead"><h3>{selected.trialResult === "no_show" || selected.trialResult === "cancelled" ? "Передзвонити пізніше" : "Ще думають"}</h3><button type="button" aria-label="Закрити форму" onClick={() => setPostTrialMode(null)}><UiIcon name="x" /></button></div>
             <p className="softPreferenceHint">Залишаємо заявку в роботі й ставимо дату, коли треба зв’язатися з батьками знову.</p>
             <DateTimeEditor label="Наступний контакт" value={followUpAt} onChange={setFollowUpAt} />
             <button className="primary full" disabled={!followUpAt} onClick={saveThinkingFollowUp}>Зберегти нагадування</button>
           </div>}
 
           {postTrialMode === "defer" && <div id="lead-defer-workflow" className="workflowBox leadWorkflowBox deferWorkflowBox">
-            <div className="workflowHead"><h3>Повернутись пізніше</h3><button onClick={() => setPostTrialMode(null)}>×</button></div>
+            <div className="workflowHead"><h3>Повернутись пізніше</h3><button type="button" aria-label="Закрити форму" onClick={() => setPostTrialMode(null)}><UiIcon name="x" /></button></div>
             <p className="softPreferenceHint">Заявка сховається з основного канбану. У потрібний день вона автоматично повернеться в активні дії.</p>
             <div className="deferQuickDates">
               <button className="search" type="button" onClick={() => setDeferredMonths(1)}>Через 1 місяць</button>
@@ -504,7 +510,7 @@ export function LeadDrawer(props: LeadDrawerProps) {
             <button className="primary full" disabled={!deferAt || !deferReason} onClick={saveDeferredLead}>{leadIsDeferred(selected) ? "Зберегти зміни" : "Відкласти заявку"}</button>
           </div>}
 
-          {leadIsDeferred(selected) && <div className="deferredLeadNotice">
+          {!inWorkflow && leadIsDeferred(selected) && <div className="deferredLeadNotice">
             <span>Повернутись пізніше</span>
             <b>{selected.deferredUntil ? new Date(selected.deferredUntil).toLocaleString("uk-UA", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</b>
             <small>{deferReasonLabel(selected.deferredReason)}{selected.deferredNote ? " · " + selected.deferredNote : ""}</small>
@@ -512,7 +518,7 @@ export function LeadDrawer(props: LeadDrawerProps) {
           </div>}
 
           {postTrialMode === "close" && <div id="lead-close-workflow" className="workflowBox leadWorkflowBox">
-            <div className="workflowHead"><h3>Закрити заявку</h3><button onClick={() => setPostTrialMode(null)}>×</button></div>
+            <div className="workflowHead"><h3>Закрити заявку</h3><button type="button" aria-label="Закрити форму" onClick={() => setPostTrialMode(null)}><UiIcon name="x" /></button></div>
             <label>Результат<select value={closeKind} onChange={(e) => setCloseKind(e.target.value as typeof closeKind)}>
               <option value="declined">Відмовились</option>
               <option value="no_response">Не відповідає</option>
@@ -531,39 +537,37 @@ export function LeadDrawer(props: LeadDrawerProps) {
             <button className="primary full" onClick={closeLead}>{["Відмовились","Не відповідає","Неактуально"].includes(selected.status) ? "Зберегти зміни" : "Закрити заявку"}</button>
           </div>}
 
-          {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && postTrialMode !== "close" && <div className="leadCancelBeforeHistory">
+          {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && canManageLeads && !inWorkflow && <div className="leadCancelBeforeHistory desktopLeadStep">
             {!leadIsDeferred(selected) && <button className="search deferLeadAction" onClick={beginLeadDefer}>Повернутись пізніше</button>}
-            <button className="search dangerSoft" onClick={() => beginLeadClose()}>Скасувати заявку</button>
+            {!["no_show", "cancelled"].includes(selected.trialResult ?? "") && selected.status !== "Після пробного" &&
+              <button className="search dangerSoft" onClick={() => beginLeadClose()}>Закрити заявку</button>}
           </div>}
 
-          {!(leadEditing || preferenceMode || trialMode || postTrialMode || leadEnrollmentOpen) && <div className="mobileLeadActionBar" aria-label="Дії із заявкою">
+          {!inWorkflow && canManageLeads && <div className="mobileLeadActionBar" aria-label="Дії із заявкою">
             <button className="primary mobileLeadPrimaryAction" onClick={handleLeadPrimaryAction}>
-              <small>Наступна дія</small>
+
               <strong>{leadPrimaryActionLabel(selected)}</strong>
             </button>
-            <button className="mobileLeadMoreAction" aria-label="Інші дії" onClick={() => { setLeadActionsOpen(true); }}>•••</button>
+            <button className="mobileLeadMoreAction" aria-label="Інші дії" onClick={() => { setLeadActionsOpen(true); }}><UiIcon name="more" /></button>
           </div>}
 
           {leadActionsOpen && <div className="mobileLeadSheetLayer">
-            <section className="mobileLeadSheet" role="dialog" aria-modal="true" aria-label="Дії із заявкою">
-              <div className="mobileLeadSheetHead"><div><span>Заявка</span><h3>{selected.child}</h3></div><button aria-label="Закрити меню дій" onClick={() => setLeadActionsOpen(false)}>×</button></div>
+            <DialogSurface as="section" className="mobileLeadSheet" role="dialog" aria-modal="true" aria-label="Дії із заявкою">
+              <div className="mobileLeadSheetHead"><div><h3>{selected.child}</h3></div><button aria-label="Закрити меню дій" onClick={() => setLeadActionsOpen(false)}><UiIcon name="x" /></button></div>
               <div className="mobileLeadSheetActions">
-                {selected.phone && <a className="mobileLeadSheetAction" href={"tel:" + selected.phone.replace(/\s/g, "")}><i>☎</i><span><b>Подзвонити</b><small>{formatUaPhone(selected.phone)}</small></span></a>}
-                {(selected.status === "Зв'язались" || selected.trialResult === "no_show" || selected.trialResult === "cancelled") && <button className="mobileLeadSheetAction" onClick={beginTrialScheduling}><i>◷</i><span><b>{selected.trialResult === "no_show" || selected.trialResult === "cancelled" ? "Перезаписати на пробне" : "Записати на пробне"}</b><small>Обрати дату, час і локацію</small></span></button>}
-                {selected.status === "Пробне заплановано" && <><button className="mobileLeadSheetAction" onClick={beginTrialResult}><i>✓</i><span><b>Внести результат пробного</b><small>Був / не прийшов / скасували</small></span></button><button className="mobileLeadSheetAction" onClick={beginTrialScheduling}><i>↻</i><span><b>Перенести пробне</b><small>Змінити дату, час або локацію</small></span></button></>}
-                {selected.status === "Після пробного" && <><button className="mobileLeadSheetAction" onClick={() => { setLeadActionsOpen(false); void saveLeadOutcome("waiting_for_group"); }}><i>✓</i><span><b>Готові навчатися</b><small>Перемістити в «Очікує групу»</small></span></button><button className="mobileLeadSheetAction" onClick={beginLeadFollowUp}><i>☎</i><span><b>Ще думають</b><small>Запланувати наступний контакт</small></span></button></>}
-                {selected.status === "Очікує групу" && <button className="mobileLeadSheetAction" onClick={beginLeadEnrollment}><i>→</i><span><b>Зарахувати учня</b><small>У групу або без групи</small></span></button>}
-                {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && selected.status !== "Пробне заплановано" && <button className="mobileLeadSheetAction" onClick={beginLeadFollowUp}><i>◷</i><span><b>Запланувати дзвінок</b><small>Поставити дату наступного контакту</small></span></button>}
-                {!leadIsDeferred(selected) && !["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && <button className="mobileLeadSheetAction" onClick={beginLeadDefer}><i>◷</i><span><b>Повернутись пізніше</b><small>Сховати заявку до вибраної дати</small></span></button>}
-                {leadIsDeferred(selected) && <button className="mobileLeadSheetAction" onClick={() => { setLeadActionsOpen(false); void resumeDeferredLead(); }}><i>↺</i><span><b>Повернути в роботу зараз</b><small>Прибрати відкладене нагадування</small></span></button>}
-                {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && <button className="mobileLeadSheetAction danger" onClick={() => beginLeadClose()}><i>×</i><span><b>Закрити заявку</b><small>Відмова, немає відповіді або неактуально</small></span></button>}
-                {["Відмовились","Не відповідає","Неактуально"].includes(selected.status) && <button className="mobileLeadSheetAction" onClick={() => { setLeadActionsOpen(false); reopenLead(); }}><i>↺</i><span><b>Повернути в роботу</b><small>Відновити активну заявку</small></span></button>}
-                {canDeleteStudents && <button className="mobileLeadSheetAction danger quietDelete" disabled={leadDeleteSaving} onClick={deleteSelectedLead}><i>⌫</i><span><b>{leadDeleteSaving ? "Видаляємо…" : "Видалити заявку"}</b><small>Тільки якщо створена помилково</small></span></button>}
+                {selected.phone && <a className="mobileLeadSheetAction" href={"tel:" + selected.phone.replace(/\s/g, "")}><i><UiIcon name="phone" /></i><span><b>Подзвонити</b><small>{formatUaPhone(selected.phone)}</small></span></a>}
+                {selected.status === "Пробне заплановано" && <><button className="mobileLeadSheetAction" onClick={beginTrialScheduling}><i><UiIcon name="calendar" /></i><span><b>Перенести пробне</b><small>Змінити дату, час або локацію</small></span></button></>}
+                {selected.status === "Після пробного" && <><button className="mobileLeadSheetAction" onClick={() => { setLeadActionsOpen(false); void saveLeadOutcome("waiting_for_group"); }}><i><UiIcon name="check" /></i><span><b>Готові навчатися</b><small>Перемістити в «Очікує групу»</small></span></button><button className="mobileLeadSheetAction" onClick={beginLeadFollowUp}><i><UiIcon name="phone" /></i><span><b>Ще думають</b><small>Запланувати наступний контакт</small></span></button></>}
+                {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && selected.status !== "Пробне заплановано" && selected.status !== "Після пробного" && <button className="mobileLeadSheetAction" onClick={beginLeadFollowUp}><i><UiIcon name="clock" /></i><span><b>Запланувати дзвінок</b><small>Поставити дату наступного контакту</small></span></button>}
+                {!leadIsDeferred(selected) && !["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && <button className="mobileLeadSheetAction" onClick={beginLeadDefer}><i><UiIcon name="clock" /></i><span><b>Повернутись пізніше</b><small>Сховати заявку до вибраної дати</small></span></button>}
+                {leadIsDeferred(selected) && <button className="mobileLeadSheetAction" onClick={() => { setLeadActionsOpen(false); void resumeDeferredLead(); }}><i><UiIcon name="restore" /></i><span><b>Повернути в роботу зараз</b><small>Прибрати відкладене нагадування</small></span></button>}
+                {!["Відмовились","Не відповідає","Неактуально","Зарахований"].includes(selected.status) && <button className="mobileLeadSheetAction danger" onClick={() => beginLeadClose()}><i><UiIcon name="x" /></i><span><b>Закрити заявку</b><small>Відмова, немає відповіді або неактуально</small></span></button>}
+                {canDeleteStudents && <button className="mobileLeadSheetAction danger quietDelete" disabled={leadDeleteSaving} onClick={deleteSelectedLead}><i><UiIcon name="trash" /></i><span><b>{leadDeleteSaving ? "Видаляємо…" : "Видалити заявку"}</b><small>Тільки якщо створена помилково</small></span></button>}
               </div>
-            </section>
+            </DialogSurface>
           </div>}
 
-          {canDeleteStudents && <div className="recordDangerZone">
+          {!inWorkflow && canDeleteStudents && <div className="recordDangerZone desktopLeadStep">
             <span>Службова дія</span>
             <button className="subtleDangerAction" type="button" disabled={leadDeleteSaving} onClick={deleteSelectedLead}>{leadDeleteSaving ? "Видаляємо…" : "Видалити заявку"}</button>
           </div>}
@@ -571,9 +575,9 @@ export function LeadDrawer(props: LeadDrawerProps) {
             <h3>Історія</h3>
             <div><i></i><p><b>Заявка створена</b><span>Джерело: {leadSourceLabel(selected.source)}</span></p></div>
             {selected.trialAt && <div><i></i><p><b>Пробне заплановано</b><span>{new Date(selected.trialAt).toLocaleString("uk-UA")}</span></p></div>}
-            {selected.trialResult === "completed" && <div><i></i><p><b>Пробне пройдено</b></p></div>}
+            {!inWorkflow && selected.trialResult === "completed" && <div><i></i><p><b>Пробне пройдено</b></p></div>}
             {selected.status !== "Нова" && <div><i></i><p><b>Поточний статус</b><span>{selected.status}</span></p></div>}
           </div>}
-        </aside>
+        </DialogSurface>
       </div>;
 }

@@ -1,3 +1,4 @@
+import { UiIcon } from "../../components/UiIcon";
 import { useState } from "react";
 import { formatUaPhone } from "../../utils/contact";
 import { dateValue } from "../../utils/date";
@@ -64,7 +65,7 @@ export function LeadKanban({
             <div><b>{lead.child}</b>{(lead.age || lead.parent) && <small title={lead.parent || undefined}>
               {[lead.age ? lead.age + " років" : "", lead.parent].filter(Boolean).join(" · ")}
             </small>}</div>
-            <button className="kanbanMore" aria-label="Відкрити заявку" onClick={(event) => { event.stopPropagation(); onOpen(lead.id); }}>•••</button>
+            <button className="kanbanMore" aria-label="Відкрити заявку" onClick={(event) => { event.stopPropagation(); onOpen(lead.id); }}><UiIcon name="more" /></button>
           </div>
           <div className="kanbanMeta">
             <span className="sourceBadge">{leadSourceLabel(lead.source)}</span>

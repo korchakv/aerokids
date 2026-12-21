@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon";
+import { DialogSurface } from "../../components/DialogSurface";
 import type { Dispatch, SetStateAction } from "react";
 import { ScheduleSlotEditor, type DraftScheduleSlot } from "../../components/ScheduleEditors";
 import type { LocationDemo } from "../locations/types";
@@ -67,13 +69,12 @@ export function GroupCreateDialog({
   if (!open) return null;
 
   return <div className="modalBackdrop">
-    <div className="groupModal groupCreateModal" data-testid="group-create-dialog" onClick={(event) => event.stopPropagation()}>
-      <button className="drawerClose" aria-label="Закрити створення групи" onClick={() => setOpen(false)}>×</button>
-      <p className="eyebrow">Нова група</p>
+    <DialogSurface aria-label="Створити групу" className="groupModal groupCreateModal" data-testid="group-create-dialog" onClick={(event) => event.stopPropagation()}>
+      <button className="drawerClose" aria-label="Закрити створення групи" onClick={() => setOpen(false)}><UiIcon name="x" /></button>
       <h2>Створити групу</h2>
       <p className="modalIntro">{selectedCandidates.length
         ? `Буде зараховано ${selectedCandidates.length} ${selectedCandidates.length === 1 ? "учня" : "учнів"}. Їх можна змінити пізніше.`
-        : "Групу можна створити наперед без учнів. Розклад, викладача й учасників можна змінювати пізніше."}</p>
+        : "Учнів можна додати пізніше."}</p>
       <label>Назва групи<input autoFocus value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Наприклад: FPV Start 8–10" /></label>
       <div className="formTwo">
         <label>Місткість<input type="number" min={1} max={100} value={groupCapacity} onChange={(event) => setGroupCapacity(Number(event.target.value))} /></label>
@@ -81,7 +82,7 @@ export function GroupCreateDialog({
           ? <div className="groupLocationOptional">
               <b>Локація <small>(необов’язково)</small></b>
               <small>Групу можна створити без локації та вказати її пізніше.</small>
-              <button className="search" type="button" onClick={onCreateLocation}>+ Створити локацію</button>
+              <button className="search" type="button" onClick={onCreateLocation}><UiIcon name="plus" size={16} /> Створити локацію</button>
             </div>
           : activeLocations.length === 1
             ? <label>Локація <small>(необов’язково)</small><select value={groupLocationId} onChange={(event) => setGroupLocationId(event.target.value)}>
@@ -99,8 +100,8 @@ export function GroupCreateDialog({
       </select></label>}
       {proposalSchedule ? <div className="groupCreateSchedulePrompt"><div><b>Погоджений графік</b><small>{scheduleDraftLabel(proposalSchedule)}</small><small>Після створення відкриється розклад для вибору дати початку.</small></div></div> : !groupScheduleEnabled
         ? <div className="groupCreateSchedulePrompt">
-            <div><b>Розклад</b><small>Можна додати зараз або пізніше в розділі «Розклад».</small></div>
-            <button className="groupCreateScheduleButton" type="button" aria-expanded={false} onClick={() => setGroupScheduleEnabled(true)}>+ Додати розклад</button>
+            <div><b>Розклад</b><small>Необов’язково</small></div>
+            <button className="groupCreateScheduleButton" type="button" aria-expanded={false} onClick={() => setGroupScheduleEnabled(true)}><UiIcon name="plus" size={16} /> Додати розклад</button>
           </div>
         : <div className="groupCreateScheduleSection">
             <div className="groupCreateScheduleHead">
@@ -119,6 +120,6 @@ export function GroupCreateDialog({
       <button className="primary full" disabled={creating || !groupName.trim() || selectedCandidates.length > groupCapacity || (groupScheduleEnabled && hasDuplicateSlots(groupSchedule))} onClick={() => void onCreateGroup()}>
         {creating ? "Створюємо…" : !groupName.trim() ? "Вкажіть назву групи" : selectedCandidates.length > groupCapacity ? "Збільште місткість групи" : groupScheduleEnabled && hasDuplicateSlots(groupSchedule) ? "Приберіть однакові слоти" : selectedCandidates.length ? "Створити групу і зарахувати" : "Створити групу"}
       </button>
-    </div>
+    </DialogSurface>
   </div>;
 }

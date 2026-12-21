@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon";
+import { DialogSurface } from "../../components/DialogSurface";
 import type { ApiAuditEvent, ApiStudentSubscription } from "../../api";
 import type { EntityId, Lead } from "../leads/model";
 import type { PlanDemo } from "./model";
@@ -48,6 +50,7 @@ type BillingDialogsProps = {
   onCreatePayment: () => void | Promise<void>;
 
   paymentActionId: EntityId | null;
+  paymentContext: string;
   paymentActionType: PaymentActionType | null;
   paymentActionAmount: string;
   paymentActionReason: string;
@@ -127,6 +130,7 @@ export function BillingDialogs({
   onPaymentAutoRenewChange,
   onCreatePayment,
   paymentActionId,
+  paymentContext,
   paymentActionType,
   paymentActionAmount,
   paymentActionReason,
@@ -164,17 +168,17 @@ export function BillingDialogs({
 
   return <>
     {showPlanForm && <div className="modalBackdrop" data-testid="plan-dialog">
-      <div className="groupModal tariffEditModal" onClick={(event) => event.stopPropagation()}>
-        <button className="drawerClose" onClick={onClosePlanForm}>×</button>
-        <p className="eyebrow">Тарифи</p><h2>{planEditId ? "Редагувати тариф" : "Новий тариф"}</h2>
-        <p className="modalIntro">Тариф — шаблон для нових і наступних періодів. Уже створені абонементи зберігають свої умови до завершення.</p>
+      <DialogSurface aria-label="Тариф" className="groupModal tariffEditModal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePlanForm}><UiIcon name="x" /></button>
+        <h2>{planEditId ? "Редагувати тариф" : "Новий тариф"}</h2>
+        {planEditId && <p className="modalIntro">Зміни діятимуть для нових абонементів і продовжень.</p>}
         <label>Назва<input value={planName} onChange={(event) => onPlanNameChange(event.target.value)} placeholder="8 занять / 30 днів" /></label>
         <div className="formTwo">
           <label>Ціна, грн<input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="2000" value={planPrice} onChange={(event) => onPlanPriceChange(digitsOnly(event.target.value))} /></label>
-          <label>Днів<input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="30" value={planDays} onChange={(event) => onPlanDaysChange(digitsOnly(event.target.value))} /><small className="fieldHint">Можна залишити порожнім, якщо обмеження тільки за відвідуваннями.</small></label>
+          <label>Термін дії, днів<input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="30" value={planDays} onChange={(event) => onPlanDaysChange(digitsOnly(event.target.value))} /><small className="fieldHint">Можна залишити порожнім, якщо обмеження тільки за відвідуваннями.</small></label>
         </div>
-        <label>Відвідувань<input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="8" value={planLessons} onChange={(event) => onPlanLessonsChange(digitsOnly(event.target.value))} /><small className="fieldHint">Можна залишити порожнім для необмежених відвідувань у межах днів.</small></label>
-        <div className="formNotice tariffRuleNotice">Потрібно заповнити хоча б одне: <b>дні</b> або <b>відвідування</b>. Якщо заповнені обидва — період завершується за правилом, що настане раніше.</div>
+        <label>Кількість занять<input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="8" value={planLessons} onChange={(event) => onPlanLessonsChange(digitsOnly(event.target.value))} /><small className="fieldHint">Можна залишити порожнім для необмежених відвідувань у межах днів.</small></label>
+        {!planDays && !planLessons && <div className="formNotice tariffRuleNotice">Вкажіть термін дії або кількість занять.</div>}
         {planEditId && <label className="toggleRow"><input type="checkbox" checked={planActive} onChange={(event) => onPlanActiveChange(event.target.checked)} /><span><b>Активний тариф</b><small>Неактивний тариф не можна призначити новому учню, але чинні абонементи залишаються в історії та довикористовуються.</small></span></label>}
         <button className="primary full" disabled={planSaving || !planName.trim() || planPrice === "" || (!planDays && !planLessons)} onClick={() => void onSavePlan()}>{planSaving ? "Зберігаємо…" : planEditId ? "Зберегти зміни" : "Створити тариф"}</button>
         {planEditId && <div className="tariffHistoryWrap">
@@ -184,28 +188,30 @@ export function BillingDialogs({
             {planHistory.map((event) => <div key={event.id}><span>{new Date(event.created_at).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</span><b>{event.event_type === "subscription_plan.created" ? "Створено" : "Змінено"}</b><small>{tariffHistoryDetail(event)}</small></div>)}
           </div>}
         </div>}
-      </div>
+      </DialogSurface>
     </div>}
 
     {showPaymentForm && <div className="modalBackdrop" data-testid="payment-create-dialog">
-      <div className="groupModal" onClick={(event) => event.stopPropagation()}>
-        <button className="drawerClose" onClick={onClosePaymentForm}>×</button>
-        <p className="eyebrow">Нарахування</p><h2>Створити оплату</h2>
+      <DialogSurface aria-label="Нове нарахування" className="groupModal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePaymentForm}><UiIcon name="x" /></button>
+        <h2>Нове нарахування</h2>
+        {activeStudents.length > 0 && pricedActivePlans.length > 0 && <>
         <label>Учень<select value={paymentStudentId} onChange={(event) => onPaymentStudentChange(event.target.value)}>{activeStudents.map((student) => <option value={student.id} key={student.id}>{student.child} · відповідальний: {student.parent}</option>)}</select></label>
-        <label>Абонемент<select value={paymentPlanId} onChange={(event) => onPaymentPlanChange(event.target.value)}>{pricedActivePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)}</option>)}</select></label>
-        <label>Оплатити до (порожньо — дата початку)<input type="date" value={paymentDueDate} min={paymentMinDate} onChange={(event) => onPaymentDueDateChange(event.target.value)} /></label>
+        <label>Тариф<select value={paymentPlanId} onChange={(event) => onPaymentPlanChange(event.target.value)}>{pricedActivePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)}</option>)}</select></label>
+        <label>Оплатити до<input type="date" value={paymentDueDate} min={paymentMinDate} onChange={(event) => onPaymentDueDateChange(event.target.value)} /><small>За замовчуванням — дата початку абонемента.</small></label>
         <label className="toggleRow"><input type="checkbox" checked={paymentAutoRenew} onChange={(event) => onPaymentAutoRenewChange(event.target.checked)} /><span><b>Автопродовження</b><small>Пакет занять продовжується після останнього списання. Календарний тариф — за датою.</small></span></label>
+        </>}
         {activeStudents.length === 0 && <div className="formNotice">Спочатку зарахуйте хоча б одного учня.</div>}
         {pricedActivePlans.length === 0 && <div className="formNotice">Створіть або активуйте тариф із ціною, щоб зробити нарахування.</div>}
-        <button className="primary full" disabled={paymentSaving || !paymentStudentId || !paymentPlanId || !plans.some((plan) => plan.id === paymentPlanId && plan.isActive && plan.price > 0)} onClick={() => void onCreatePayment()}>{paymentSaving ? "Створюємо…" : "Створити нарахування"}</button>
-      </div>
+        {activeStudents.length > 0 && pricedActivePlans.length > 0 && <button className="primary full" disabled={paymentSaving || !paymentStudentId || !paymentPlanId || !plans.some((plan) => plan.id === paymentPlanId && plan.isActive && plan.price > 0)} onClick={() => void onCreatePayment()}>{paymentSaving ? "Створюємо…" : "Створити нарахування"}</button>}
+      </DialogSurface>
     </div>}
 
     {paymentActionId && paymentActionType && <div className="modalBackdrop" data-testid="payment-action-dialog">
-      <div className="groupModal" onClick={(event) => event.stopPropagation()}>
-        <button className="drawerClose" onClick={onClosePaymentAction}>×</button>
-        <p className="eyebrow">Фінансова операція</p>
+      <DialogSurface aria-label="Операція з оплатою" className="groupModal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePaymentAction}><UiIcon name="x" /></button>
         <h2>{paymentActionType === "partial" ? "Прийняти оплату" : paymentActionType === "refund" ? "Повернення коштів" : "Коригування нарахування"}</h2>
+        <p className="modalIntro">{paymentContext}</p>
         <label>Сума<input type="text" inputMode="decimal" value={paymentActionAmount} onChange={(event) => onPaymentActionAmountChange(event.target.value.replace(/[^0-9.,]/g, "").replace(",", "."))} placeholder="0" /></label>
         {paymentActionType === "partial" && <label>Спосіб<select value={paymentActionMethod} onChange={(event) => onPaymentActionMethodChange(event.target.value as PaymentMethod)}><option value="card">Картка</option><option value="cash">Готівка</option><option value="bank">Переказ</option></select></label>}
         {paymentActionType === "adjustment" && <label>Тип коригування<select value={paymentAdjustmentDirection} onChange={(event) => onPaymentAdjustmentDirectionChange(event.target.value as AdjustmentDirection)}><option value="decrease">Зменшити нарахування</option><option value="increase">Збільшити нарахування</option></select></label>}
@@ -214,33 +220,33 @@ export function BillingDialogs({
           <div className="formNotice">За замовчуванням фіксуємо повернення грошей, але не змінюємо початкову вартість абонемента. Увімкніть опцію лише тоді, коли потрібно також зменшити саме нарахування.</div>
           <label className="toggleRow"><input type="checkbox" checked={paymentActionReduceCharge} onChange={(event) => onPaymentActionReduceChargeChange(event.target.checked)} /><span>Одночасно зменшити суму нарахування на суму повернення<small>Не позначайте для повернення дубльованого платежу — початкова вартість абонемента має залишитися незмінною.</small></span></label>
         </>}
-        <button className="primary full" disabled={paymentActionSaving || !paymentActionAmount} onClick={() => void onSubmitPaymentAction()}>{paymentActionSaving ? "Зберігаємо…" : "Підтвердити"}</button>
-      </div>
+        <button className="primary full" disabled={paymentActionSaving || !paymentActionAmount} onClick={() => void onSubmitPaymentAction()}>{paymentActionSaving ? "Зберігаємо…" : paymentActionType === "partial" ? "Прийняти оплату" : paymentActionType === "refund" ? "Підтвердити повернення" : "Зберегти коригування"}</button>
+      </DialogSurface>
     </div>}
 
     {planChangeSubscriptionId && <div className="modalBackdrop" data-testid="plan-change-dialog">
-      <div className="groupModal tariffChangeModal" onClick={(event) => event.stopPropagation()}>
-        <button className="drawerClose" onClick={onClosePlanChange}>×</button>
-        <p className="eyebrow">Абонемент</p><h2>Змінити тариф зараз</h2>
+      <DialogSurface aria-label="Зміна тарифу" className="groupModal tariffChangeModal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePlanChange}><UiIcon name="x" /></button>
+        <h2>Змінити тариф</h2>
         {!planChangeResult ? <>
           <div className="formNotice">Вже використані заняття залишаться за старою ціною. Лише невикористані заняття поточного періоду перерахуються за новою ціною. Різниця стане кредитом або боргом.</div>
           <label>Новий тариф<select value={planChangePlanId} onChange={(event) => onPlanChangePlanIdChange(event.target.value)}>{plans.filter((plan) => plan.isActive && plan.id !== subscriptions.find((item) => item.id === planChangeSubscriptionId)?.plan_id).map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)} · {[plan.days ? plan.days + " днів" : "", plan.lessons ? plan.lessons + " відв." : ""].filter(Boolean).join(" / ")}</option>)}</select></label>
           <label>Причина зміни<textarea value={planChangeReason} onChange={(event) => onPlanChangeReasonChange(event.target.value)} maxLength={300} placeholder="Коротко: чому тариф змінюється з поточного періоду" /></label>
           <button className="primary full" disabled={planChangeSaving || !planChangePlanId || !planChangeReason.trim()} onClick={() => void onSubmitPlanChange()}>{planChangeSaving ? "Перераховуємо…" : "Змінити і перерахувати"}</button>
-        </> : <div className="tariffChangeSuccess"><b>✓ Перераховано</b><p>{planChangeResult}</p><button className="primary full" onClick={onClosePlanChange}>Закрити</button></div>}
-      </div>
+        </> : <div className="tariffChangeSuccess"><b><UiIcon name="check" /> Перераховано</b><p>{planChangeResult}</p><button className="primary full" onClick={onClosePlanChange}>Закрити</button></div>}
+      </DialogSurface>
     </div>}
 
     {pauseSubscriptionId && <div className="modalBackdrop" data-testid="subscription-pause-dialog">
-      <div className="groupModal" onClick={(event) => event.stopPropagation()}>
-        <button className="drawerClose" onClick={onClosePause}>×</button>
-        <p className="eyebrow">Абонемент</p><h2>Поставити на паузу</h2>
+      <DialogSurface aria-label="Пауза абонемента" className="groupModal" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePause}><UiIcon name="x" /></button>
+        <h2>Поставити на паузу</h2>
         <label>Пауза з<input type="date" value={pauseStart} onChange={(event) => onPauseStartChange(event.target.value)} /></label>
         <label>Відновити з<input type="date" value={pauseResumeOn} min={pauseStart} onChange={(event) => onPauseResumeOnChange(event.target.value)} /><small className="fieldHint">Можна залишити порожнім і відновити вручну пізніше.</small></label>
         <label>Причина<textarea value={pauseNote} onChange={(event) => onPauseNoteChange(event.target.value)} placeholder="Канікули, хвороба, поїздка…" /></label>
         <div className="formNotice">Після відновлення кінець абонемента автоматично посунеться на фактичну кількість днів паузи.</div>
         <button className="primary full" onClick={() => void onSubmitPause()}>Поставити на паузу</button>
-      </div>
+      </DialogSurface>
     </div>}
   </>;
 }

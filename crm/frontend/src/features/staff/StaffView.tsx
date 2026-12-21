@@ -1,3 +1,5 @@
+import { UiIcon } from "../../components/UiIcon";
+import { DialogSurface } from "../../components/DialogSurface";
 import type { GroupItem } from "../groups/types";
 import type { LocationDemo } from "../locations/types";
 import type { EntityId } from "../leads/model";
@@ -21,10 +23,10 @@ export function StaffView({ staff, locations, onSelectStaff, onInvite, onCreate 
   return <section className="staffLayout">
     <article className="panel staffPanel">
       <div className="panelHead">
-        <div><p className="eyebrow">Команда</p><h2>Працівники</h2></div>
+        <div><h2>Команда · {staff.length}</h2></div>
         <div className="staffActions">
           <button className="search" onClick={onInvite}>Запросити в CRM</button>
-          <button className="primary" onClick={onCreate}>+ Працівник</button>
+          <button className="primary" onClick={onCreate}><UiIcon name="plus" size={16} /> Додати працівника</button>
         </div>
       </div>
       <div className="staffTable">
@@ -39,7 +41,7 @@ export function StaffView({ staff, locations, onSelectStaff, onInvite, onCreate 
       </div>
     </article>
     <aside className="panel staffSummary">
-      <p className="eyebrow">Команда</p><h2>{activeStaff.length} активних</h2>
+      <h2>{activeStaff.length} активних</h2>
       <div className="summaryMetric"><span>Викладачі</span><strong>{teacherCount}</strong></div>
       <div className="summaryMetric"><span>Адміністрація</span><strong>{administrationCount}</strong></div>
       <div className="summaryMetric"><span>Локацій</span><strong>{locations.filter((item) => item.isActive).length}</strong></div>
@@ -77,8 +79,8 @@ export function StaffDrawer({
 }: StaffDrawerProps) {
   const canTeach = staff.canTeach || staff.role === "Викладач";
   return <div className="drawerBackdrop" data-testid="staff-drawer" onClick={onClose}>
-    <aside className="drawer studentDrawer" onClick={(event) => event.stopPropagation()}>
-      <button className="drawerClose" onClick={onClose}>×</button>
+    <DialogSurface as="aside" aria-label="Картка працівника" className="drawer studentDrawer" onClick={(event) => event.stopPropagation()}>
+      <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClose}><UiIcon name="x" /></button>
       <p className="eyebrow">Працівник</p>
       <div className="studentHero">
         <span>{staff.fullName[0]}</span>
@@ -144,6 +146,6 @@ export function StaffDrawer({
           <button className="primary full" onClick={() => navigator.clipboard?.writeText(resetLink)}>Копіювати посилання</button>
         </div>}
       </div>}
-    </aside>
+    </DialogSurface>
   </div>;
 }

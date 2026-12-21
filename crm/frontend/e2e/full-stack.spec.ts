@@ -1,3 +1,4 @@
+import { navigate } from "./navigation";
 // Stage 3 regression: paginated registries must remain stable on desktop and mobile.
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -14,7 +15,7 @@ async function login(page: Page) {
 
 test("owner can sign in and see the real smoke lead", async ({ page }) => {
   await login(page);
-  await page.getByText("Заявки", { exact: true }).first().click();
+  await navigate(page, "Заявки");
   const smokeLead = page.getByText(/Test Child/).first();
   await expect(smokeLead).toBeVisible();
   await expect(page.getByText(/Марта/)).toHaveCount(0);
@@ -56,7 +57,7 @@ test("moving a lead to waiting does not start enrollment", async ({ page }) => {
 
   await page.reload();
   await expect(page.getByText("Дашборд", { exact: true }).first()).toBeVisible();
-  await page.getByText("Заявки", { exact: true }).first().click();
+  await navigate(page, "Заявки");
 
   const newColumn = page.locator(".kanbanColumn.column-new");
   const waitingColumn = page.locator(".kanbanColumn.column-waiting");
@@ -80,6 +81,10 @@ test("moving a lead to waiting does not start enrollment", async ({ page }) => {
   await expect(page.getByTestId("lead-enrollment-workflow")).toBeVisible();
   const planner = page.getByTestId("personal-schedule");
   await expect(planner.getByLabel("Частота")).toBeVisible();
+  await page.getByLabel("Спосіб зарахування").selectOption("individual");
+  await expect(planner).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Зарахувати без групи" })).toBeVisible();
+  await page.getByLabel("Спосіб зарахування").selectOption("schedule");
   await planner.getByLabel("Частота").selectOption("1");
   await planner.getByRole("button", { name: "Гнучкий" }).click();
   await expect(planner.getByText(/Постійне місце не резервується/)).toBeVisible();
@@ -90,7 +95,7 @@ test("mobile lead card has no status menu", async ({ page }) => {
   test.skip(!isMobile, "Mobile-only status menu check.");
 
   await login(page);
-  await page.getByText("Заявки", { exact: true }).first().click();
+  await navigate(page, "Заявки");
   await page.getByText(/Test Child/).first().click();
 
   const leadDrawer = page.getByTestId("lead-drawer");
@@ -141,7 +146,7 @@ test("a scheduled trial date and time can be edited from the lead card", async (
 
   await page.reload();
   await expect(page.getByText("Дашборд", { exact: true }).first()).toBeVisible();
-  await page.getByText("Заявки", { exact: true }).first().click();
+  await navigate(page, "Заявки");
   const trialCard = page.locator(".kanbanColumn.column-trial .leadKanbanCard").filter({ hasText: childName });
   await expect(trialCard).toBeVisible();
   await trialCard.click();
@@ -186,8 +191,8 @@ test("owner can open extracted CRM creation dialogs", async ({ page }) => {
   await page.getByRole("button", { name: "Закрити нову заявку" }).click();
   await expect(page.getByTestId("lead-create-dialog")).toHaveCount(0);
 
-  await page.getByText("Працівники", { exact: true }).first().click();
-  await page.getByRole("button", { name: "+ Працівник" }).click();
+  await navigate(page, "Працівники");
+  await page.getByRole("button", { name: "Додати працівника", exact: true }).click();
   await expect(page.getByTestId("staff-create-dialog")).toBeVisible();
   await page.getByRole("button", { name: "Закрити нового працівника" }).click();
 
@@ -195,40 +200,35 @@ test("owner can open extracted CRM creation dialogs", async ({ page }) => {
   await expect(page.getByTestId("invite-dialog")).toBeVisible();
   await page.getByRole("button", { name: "Закрити запрошення" }).click();
 
-  await page.getByText("Локації", { exact: true }).first().click();
-  await page.getByRole("button", { name: "+ Додати локацію" }).click();
+  await navigate(page, "Локації");
+  await page.getByRole("button", { name: "Додати локацію" }).click();
   await expect(page.getByTestId("location-dialog")).toBeVisible();
   await page.getByRole("button", { name: "Закрити локацію" }).click();
 
-  await page.locator(".appNav").getByRole("button", { name: "Групи" }).click();
+  await navigate(page, "Групи");
   await expect(page.getByTestId("groups-workspace")).toBeVisible();
   const groupsWorkspace = page.getByTestId("groups-workspace");
-  const createGroupButton = groupsWorkspace.getByRole("button", { name: /\+ (Нова|Створити) групу/ }).first();
-  if (await createGroupButton.isVisible()) {
-    await createGroupButton.click();
-  } else {
-    await groupsWorkspace.getByRole("button", { name: "Створити порожню групу" }).click();
-  }
+  await groupsWorkspace.getByRole("button", { name: "Нова група", exact: true }).click();
   await expect(page.getByTestId("group-create-dialog")).toBeVisible();
   await page.getByRole("button", { name: "Закрити створення групи" }).click();
 });
 
 test("owner can open modular students workspace", async ({ page }) => {
   await login(page);
-  await page.getByText("Учні", { exact: true }).first().click();
+  await navigate(page, "Учні");
   await expect(page.getByTestId("students-workspace")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Учні ·/ })).toBeVisible();
 });
 
 test("owner can open modular groups workspace", async ({ page }) => {
   await login(page);
-  await page.getByText("Групи", { exact: true }).first().click();
+  await navigate(page, "Групи");
   await expect(page.getByTestId("groups-workspace")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Активні групи" })).toBeVisible();
   const groupCards = page.locator(".groupCardButton");
   await expect(page.getByText("Завантаження груп…", { exact: true })).toHaveCount(0);
   if (await groupCards.count() === 0) {
-    await page.getByRole("button", { name: "+ Нова група" }).click();
+    await page.getByRole("button", { name: "Нова група" }).click();
     await expect(page.getByRole("heading", { name: "Створити групу" })).toBeVisible();
     await page.getByLabel("Назва групи").fill(`Smoke Group ${Date.now()}`);
     await page.getByRole("button", { name: "Створити групу", exact: true }).click();
@@ -237,13 +237,13 @@ test("owner can open modular groups workspace", async ({ page }) => {
   }
   await groupCards.first().click();
   await expect(page.getByTestId("group-detail-drawer")).toBeVisible();
-  await page.getByTestId("group-detail-drawer").getByRole("button", { name: "Закрити групу" }).click();
+  await page.getByTestId("group-detail-drawer").getByRole("button", { name: "До списку груп" }).click();
   await expect(page.getByTestId("group-detail-drawer")).toHaveCount(0);
 });
 
 test("owner can open modular schedule workspace", async ({ page }) => {
   await login(page);
-  await page.getByText("Розклад", { exact: true }).first().click();
+  await navigate(page, "Розклад");
   await expect(page.getByTestId("schedule-workspace")).toBeVisible();
   const calendarDays = page.locator(".scheduleWeekClear .scheduleDay");
   await expect(calendarDays).toHaveCount(7);
@@ -256,7 +256,7 @@ test("owner can open modular schedule workspace", async ({ page }) => {
   expect(dayFlags.filter((day) => day.today)).toHaveLength(1);
   dayFlags.forEach((day, index) => expect(day.past).toBe(index < todayIndex));
   await expect(page.locator(".scheduleDay.today .scheduleDayHead em")).toHaveText("Сьогодні");
-  const openCreationMenu = page.getByRole("button", { name: "Додати заняття / розклад" });
+  const openCreationMenu = page.getByRole("button", { name: "Додати заняття або розклад" });
   await expect(openCreationMenu).toBeVisible();
   await openCreationMenu.click();
   await expect(page.getByRole("dialog", { name: "Додати заняття або розклад" })).toBeVisible();
@@ -269,7 +269,7 @@ test("owner can open modular schedule workspace", async ({ page }) => {
   await page.getByLabel("Тип створення").selectOption("recurring");
   const scheduleRows = page.locator(".slotRow");
   await expect(scheduleRows).toHaveCount(1);
-  await page.getByRole("button", { name: "+ Додати день" }).click();
+  await page.getByRole("button", { name: "Додати день" }).click();
   await expect(scheduleRows).toHaveCount(2);
   await scheduleRows.nth(0).locator("select").nth(0).selectOption("1");
   await scheduleRows.nth(0).locator("select").nth(1).selectOption("17:30");
@@ -297,13 +297,13 @@ test("group creation can omit schedule or set several different slots", async ({
   }, `Schedule room ${randomUUID()}`);
   expect(location.status).toBe(201);
   await page.reload();
-  await page.getByText("Групи", { exact: true }).first().click();
+  await navigate(page, "Групи");
   await expect(page.getByTestId("groups-workspace")).toBeVisible();
-  await page.getByRole("button", { name: "+ Нова група" }).click();
+  await page.getByRole("button", { name: "Нова група" }).click();
   const dialog = page.getByTestId("group-create-dialog");
   await expect(dialog.getByRole("heading", { name: "Створити групу" })).toBeVisible();
   await dialog.getByLabel(/Локація/).selectOption("");
-  const scheduleButton = dialog.getByRole("button", { name: "+ Додати розклад", exact: true });
+  const scheduleButton = dialog.getByRole("button", { name: "Додати розклад", exact: true });
   await expect(scheduleButton).toBeVisible();
   await expect(dialog.locator(".slotEditor")).toHaveCount(0);
 
@@ -320,7 +320,7 @@ test("group creation can omit schedule or set several different slots", async ({
   });
   await expect(dialog).toHaveCount(0);
 
-  await page.getByRole("button", { name: "+ Нова група" }).click();
+  await page.getByRole("button", { name: "Нова група" }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByLabel(/Локація/).selectOption(location.data.id);
   await scheduleButton.click();
@@ -330,7 +330,7 @@ test("group creation can omit schedule or set several different slots", async ({
   await expect(dialog.locator(".slotEditor")).toHaveCount(0);
   await scheduleButton.click();
   await expect(rows).toHaveCount(1);
-  await dialog.getByRole("button", { name: "+ Додати день" }).click();
+  await dialog.getByRole("button", { name: "Додати день" }).click();
   await expect(rows).toHaveCount(2);
   await rows.nth(0).locator("select").nth(0).selectOption("1");
   await rows.nth(0).locator("select").nth(1).selectOption("17:30");
@@ -356,46 +356,46 @@ test("group creation can omit schedule or set several different slots", async ({
 
 test("owner can open modular attendance workspace", async ({ page }) => {
   await login(page);
-  await page.getByText("Відвідування", { exact: true }).first().click();
+  await navigate(page, "Відвідування");
   await expect(page.getByTestId("attendance-workspace")).toBeVisible();
 });
 
 test("owner can open modular payments workspace", async ({ page }) => {
   await login(page);
-  await page.getByText("Оплати", { exact: true }).first().click();
+  await navigate(page, "Оплати");
   await expect(page.getByTestId("payments-workspace")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Оплати учнів" })).toBeVisible();
 
-  await page.getByRole("button", { name: "+ Тариф" }).click();
+  await page.getByRole("button", { name: "Новий тариф" }).click();
   await expect(page.getByTestId("plan-dialog")).toBeVisible();
-  await page.getByTestId("plan-dialog").getByRole("button", { name: "×" }).click();
+  await page.getByTestId("plan-dialog").getByRole("button", { name: "Закрити", exact: true }).click();
   await expect(page.getByTestId("plan-dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "+ Нарахування" }).click();
+  await page.getByRole("button", { name: "Нарахування" }).click();
   await expect(page.getByTestId("payment-create-dialog")).toBeVisible();
-  await page.getByTestId("payment-create-dialog").getByRole("button", { name: "×" }).click();
+  await page.getByTestId("payment-create-dialog").getByRole("button", { name: "Закрити", exact: true }).click();
   await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
 });
 
 test("owner can open modular staff locations and settings workspaces", async ({ page }) => {
   await login(page);
 
-  await page.getByText("Працівники", { exact: true }).first().click();
+  await navigate(page, "Працівники");
   await expect(page.getByRole("heading", { name: "Працівники", level: 1 })).toBeVisible();
   await page.locator(".staffButton").first().click();
   await expect(page.getByTestId("staff-drawer")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Обов’язки" })).toBeVisible();
-  await page.getByTestId("staff-drawer").getByRole("button", { name: "×" }).click();
+  await page.getByTestId("staff-drawer").getByRole("button", { name: "Закрити", exact: true }).click();
   await expect(page.getByTestId("staff-drawer")).toHaveCount(0);
 
-  await page.getByText("Локації", { exact: true }).first().click();
+  await navigate(page, "Локації");
   await expect(page.getByRole("heading", { name: "Локації школи" })).toBeVisible();
 
-  await page.getByText("Налаштування", { exact: true }).first().click();
+  await navigate(page, "Налаштування");
   await expect(page.getByRole("heading", { name: "Основні налаштування" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Вигляд інтерфейсу" })).toBeVisible();
 
-  await page.getByText("Звіти", { exact: true }).first().click();
+  await navigate(page, "Звіти");
   await expect(page.getByRole("heading", { name: "Заявка → учень" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Оплати" })).toBeVisible();
 });
@@ -404,7 +404,7 @@ test("owner can open modular staff locations and settings workspaces", async ({ 
 test("student and group registries use database-backed page search", async ({ page }) => {
   await login(page);
 
-  await page.getByText("Учні", { exact: true }).first().click();
+  await navigate(page, "Учні");
   await expect(page.getByTestId("students-workspace")).toBeVisible();
   const studentRequest = page.waitForResponse((response) =>
     response.url().includes("/workspace/students/page") && response.request().method() === "GET"
@@ -413,7 +413,7 @@ test("student and group registries use database-backed page search", async ({ pa
   expect((await studentRequest).ok()).toBeTruthy();
   await expect(page.getByTestId("students-workspace").getByText("За цим фільтром учнів немає.")).toBeVisible();
 
-  await page.getByText("Групи", { exact: true }).first().click();
+  await navigate(page, "Групи");
   await expect(page.getByTestId("groups-workspace")).toBeVisible();
   const groupRequest = page.waitForResponse((response) =>
     response.url().includes("/workspace/groups/page") && response.request().method() === "GET"
@@ -425,7 +425,7 @@ test("student and group registries use database-backed page search", async ({ pa
   const paymentPageRequest = page.waitForResponse((response) =>
     response.url().includes("/payments/page") && response.request().method() === "GET"
   );
-  await page.getByText("Оплати", { exact: true }).first().click();
+  await navigate(page, "Оплати");
   expect((await paymentPageRequest).ok()).toBeTruthy();
   const paymentSearchRequest = page.waitForResponse((response) =>
     response.url().includes("/payments/page")
@@ -488,7 +488,7 @@ test("no-show follow-up and close actions open, save, and close correctly", asyn
 
   await page.reload();
   await expect(page.getByText("Дашборд", { exact: true }).first()).toBeVisible();
-  await page.getByText("Заявки", { exact: true }).first().click();
+  await navigate(page, "Заявки");
   const noShowLead = page.locator(".kanbanColumn.column-no_show .leadKanbanCard").filter({ hasText: childName });
   await expect(noShowLead).toBeVisible();
   await noShowLead.click();
@@ -526,7 +526,7 @@ test("shared headers stay compact and controls remain accessible", async ({ page
   await login(page);
   const header = page.locator(".shell > main > header");
   for (const name of ["Дашборд", "Заявки", "Учні", "Групи", "Розклад", "Відвідування", "Оплати"]) {
-    await page.locator(".appNav").getByText(name, { exact: true }).click();
+    await navigate(page, name);
     await expect(header.getByRole("heading", { name, exact: true })).toBeVisible();
     await expect.poll(() => header.evaluate(el => {
       const title = el.querySelector(".headerTitleBar")!.getBoundingClientRect();
@@ -543,10 +543,30 @@ test("shared headers stay compact and controls remain accessible", async ({ page
   await expect(header.getByRole("textbox", { name: "Глобальний пошук" })).toBeVisible();
   await header.getByRole("button", { name: "Закрити пошук" }).click();
 
-  await page.locator(".appNav").getByText("Учні", { exact: true }).click();
+  await navigate(page, "Учні");
   const studentHeader = page.locator(".studentRegistryHead");
   await expect(studentHeader.getByPlaceholder("Ім’я або телефон")).toBeVisible();
   await expect(studentHeader.getByRole("button", { name: "Помилки в контактах" })).toBeVisible();
   await expect(studentHeader.locator(".registryToolbar")).toHaveCount(1);
   await expect.poll(() => studentHeader.evaluate(el => getComputedStyle(el).flexDirection)).toBe("row");
+});
+
+test("compact navigation and dialogs work with keyboard and touch", async ({ page }) => {
+  await login(page);
+  const nav = page.locator(".appNav");
+  await expect.poll(() => nav.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+  const open = page.getByRole("button", { name: "Нова заявка", exact: true });
+  await open.click();
+  const drawer = page.getByRole("dialog", { name: "Нова заявка" });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Закрити нову заявку" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await navigate(page, "Оплати");
+  await expect(page.locator(".headerPrimaryAction")).toHaveCount(0);
+  await expect(page.locator(".shell > main > header h1")).toHaveText("Оплати");
+  await page.getByRole("button", { name: "Нарахування", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Нове нарахування" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
 });
