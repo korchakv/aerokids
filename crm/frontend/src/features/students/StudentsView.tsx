@@ -38,6 +38,7 @@ type StudentsViewProps = {
   onNextPage: () => void;
   studentStates: Record<EntityId, StudentLifecycleLabel>;
   groupForStudent: (studentId: EntityId) => GroupItem | undefined;
+  billingStates?: import("../billing/BillingControl").Control["states"];
   studentBilling: Record<EntityId, WorkspaceStudent["billing"]>;
   payments: PaymentDemo[];
   showBilling: boolean;
@@ -78,8 +79,9 @@ export function StudentsView(props: StudentsViewProps) {
   const noGroup=groups.get("__none__");
   const renderStudent=(student:Lead)=>{
     const group=groupForStudent(student.id), groupId=student.groupId??group?.id??null, state=studentStates[student.id]??"Активний", billing=studentBilling[student.id];
+    const finance = props.billingStates?.[student.id];
     const payment=payments.filter(p=>p.studentId===student.id&&p.status!=="cancelled").sort((a,b)=>(b.dueDate||"").localeCompare(a.dueDate||""))[0];
-    const remaining=billing?.total_remaining_lessons??(billing?.lessons_included!=null&&billing.lessons_used!=null?Math.max(0,billing.lessons_included-billing.lessons_used):null);
+    const remaining=finance?.balance??billing?.total_remaining_lessons??(billing?.lessons_included!=null&&billing.lessons_used!=null?Math.max(0,billing.lessons_included-billing.lessons_used):null);
     const paymentLabel=payment?(payment.balanceAmount>0?(payment.status==="overdue"?"Борг":"Очікується"):"Оплачено"):"Немає нарахувань";
     return <article className="studentGroupCard" key={student.id}>
       <div className="studentGroupCardMain">
@@ -94,9 +96,9 @@ export function StudentsView(props: StudentsViewProps) {
           switch (id) {
             case "group": return <div className="studentGroupFact" key={id}><small>Група й розклад</small><b>{student.groupName ?? group?.name ?? "Без групи"}</b>{group?.schedule && <span>{group.schedule}</span>}</div>;
             case "contact": return <div className="studentGroupFact" key={id}><small>Відповідальна особа</small><b>{student.parent || "Не вказано"}</b>{student.phone && <a href={"tel:" + (normalizeUaPhone(student.phone) ?? student.phone)}>{formatUaPhone(student.phone)}</a>}</div>;
-            case "subscription": return <div className="studentGroupFact" key={id}><small>Абонемент</small><b>{remaining == null ? "Не задано" : "Залишок: " + remaining + " занять"}</b></div>;
-            case "payment": return showBilling && <div className="studentGroupFact" key={id}><small>Оплата</small><b>{paymentLabel}</b>{payment && <span>{payment.balanceAmount > 0 ? "Залишок " + money(payment.balanceAmount) : "Сплачено " + money(payment.paidAmount || payment.adjustedAmount)}</span>}</div>;
-            case "due": return showBilling && <div className="studentGroupFact" key={id}><small>Наступна оплата</small><b>{formatBillingDate(billing?.next_due_date)}</b>{payment?.planName && <span>{payment.planName}</span>}</div>;
+            case "subscription": return <div className="studentGroupFact" key={id}><small>Абонемент</small><b>{remaining == null ? "Не задано" : (remaining < 0 ? "Борг · " : "Оплачено наперед · ") + Math.abs(remaining) + " зан."}</b></div>;
+            case "payment": return showBilling && <div className="studentGroupFact" key={id}><small>Оплата</small><b>{finance?.label ?? paymentLabel}</b>{finance?.amount ? <span>До сплати · {money(finance.amount/100)}</span> : !finance && payment && <span>{payment.balanceAmount > 0 ? "Залишок " + money(payment.balanceAmount) : "Сплачено " + money(payment.paidAmount || payment.adjustedAmount)}</span>}</div>;
+            case "due": return showBilling && <div className="studentGroupFact" key={id}><small>Наступна оплата</small><b>{formatBillingDate(finance ? finance.due : billing?.next_due_date)}</b>{payment?.planName && <span>{payment.planName}</span>}</div>;
           }
         })}
       </div>

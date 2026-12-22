@@ -1,14 +1,13 @@
 """Keep monetary settlement separate from the number of billable visits."""
 from collections import defaultdict
-from uuid import UUID
 from sqlalchemy import select, func, case
 from app.models.hardening import IndividualSubscriptionUsage, IndividualLessonSession, IndividualAttendance
 from app.models.core import (
     Attendance, LessonSession, LessonStatus, Payment, PaymentStatus, StudentSubscription,
-    SubscriptionUsage, SubscriptionStatus, Student, Enrollment, EnrollmentStatus, PaymentTransaction,
+    SubscriptionUsage, SubscriptionStatus, Student, PaymentTransaction,
 )
 from app.models.hardening_extensions import AttendanceDecision
-from app.services import crm, hardening, weekly_attendance
+from app.services import crm, hardening
 
 
 def paid_units(included, paid, charge):
@@ -30,8 +29,9 @@ def pending_counts(db, org, ids):
     return counts
 
 
-def balances(db, org, ids):
-    pending = pending_counts(db, org, ids)
+def balances(db, org, ids, *, pending=None):
+    if pending is None:
+        pending = pending_counts(db, org, ids)
     totals = defaultdict(int)
     for sid, count in pending.items():
         totals[sid] -= count
@@ -131,88 +131,152 @@ def attach_pending(db, org, pack, actor):
 def control(db, org):
     from datetime import datetime, timezone
     from app.models.core import BillingContact, StudentStatus, AttendanceStatus
-    from app.services.billing_hardening import reminder_queue
     today = hardening.organization_today(db, org)
     students = {s.id: s for s in db.scalars(select(Student).where(
         Student.organization_id == org, Student.student_status == StudentStatus.ACTIVE))}
-    amounts = balances(db, org, list(students))
     pending = pending_counts(db, org, list(students))
-    next_dates = {}
-    upcoming = db.execute(select(Enrollment.student_id, Enrollment.group_id, LessonSession.starts_at)
-        .join(LessonSession, LessonSession.group_id == Enrollment.group_id)
-        .where(Enrollment.organization_id == org, Enrollment.status == EnrollmentStatus.ACTIVE,
-               LessonSession.organization_id == org, LessonSession.status == LessonStatus.SCHEDULED,
-               LessonSession.starts_at > datetime.now(timezone.utc))
-        .order_by(LessonSession.starts_at)).all()
-    weekly_history = weekly_attendance.schedule_history(db, org, list({group_id for _, group_id, _ in upcoming}))
-    zone = hardening.organization_timezone(db, org)
-    for sid, group_id, start in upcoming:
-        if sid in next_dates:
+    amounts = balances(db, org, list(students), pending=pending)
+    # A visit balance, a package size and a receivable are different quantities.
+    # Project a single per-student state for the dashboard, registry and queue.
+    from app.models.core import SubscriptionPlan
+    from app.models.hardening_extensions import SubscriptionRuleSnapshot
+    from app.services.personal_schedule import next_dates as scheduled_dates
+
+    next_dates = scheduled_dates(db, org, list(students), today, upcoming=True, include_legacy=True)
+    for sid, start in db.execute(select(IndividualLessonSession.student_id, func.min(IndividualLessonSession.starts_at))
+            .where(IndividualLessonSession.organization_id == org, IndividualLessonSession.status == "scheduled",
+                   IndividualLessonSession.starts_at > datetime.now(timezone.utc))
+            .group_by(IndividualLessonSession.student_id)):
+        local = hardening._local_date(db, org, start)
+        if sid in students and (not next_dates.get(sid) or local < next_dates[sid]):
+            next_dates[sid] = local
+
+    charges = defaultdict(list)
+    invoice_packs = {}
+    latest = {}
+    for payment in db.scalars(select(Payment).where(Payment.organization_id == org,
+            Payment.status != PaymentStatus.CANCELLED).order_by(Payment.created_at, Payment.id)):
+        latest[payment.student_id] = payment.id
+        if payment.status != PaymentStatus.PENDING:
             continue
-        local_start = weekly_attendance.lesson_local_start(start, zone)
-        if weekly_attendance.is_expected(weekly_history.get((group_id, sid), []), local_start):
-            next_dates[sid] = local_start.date()
-    from app.services import personal_schedule
-    next_dates.update(personal_schedule.next_dates(db, org, list(students), today, upcoming=True))
-    invoices = defaultdict(list)
-    for item in reminder_queue(db, org):
-        invoices[item["student_id"]].append(item)
-    parents = {}
+        balance = crm.payment_financials(db, org, payment)["balance_minor"]
+        if balance > 0:
+            invoice_packs[payment.id] = payment.subscription_id
+            charges[payment.student_id].append(dict(id=payment.id, amount=balance, due=payment.due_date))
     packs = {}
-    for pack in db.scalars(select(StudentSubscription).where(StudentSubscription.organization_id == org,
-            StudentSubscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED]),
-            StudentSubscription.lessons_included > 0).order_by(StudentSubscription.starts_on, StudentSubscription.created_at)):
-        packs[pack.student_id] = pack.id
-        parents[pack.student_id] = pack.renewal_of_id
+    rules = {}
+    duplicates = set()
+    seen = set()
+    for pack, trigger in db.execute(select(StudentSubscription,
+            func.coalesce(SubscriptionRuleSnapshot.renewal_trigger, SubscriptionPlan.renewal_trigger))
+            .join(SubscriptionPlan, SubscriptionPlan.id == StudentSubscription.plan_id)
+            .outerjoin(SubscriptionRuleSnapshot, (SubscriptionRuleSnapshot.subscription_id == StudentSubscription.id)
+                       & (SubscriptionRuleSnapshot.organization_id == org))
+            .where(StudentSubscription.organization_id == org, SubscriptionPlan.organization_id == org,
+                   StudentSubscription.status != SubscriptionStatus.CANCELLED,
+                   StudentSubscription.lessons_included > 0)
+            .order_by(StudentSubscription.starts_on, StudentSubscription.created_at, StudentSubscription.id)):
+        key = (pack.student_id, pack.plan_id, pack.starts_on, pack.group_id)
+        if key in seen:
+            duplicates.add(pack.student_id)
+        seen.add(key)
+        packs[pack.student_id] = pack
+        rules[pack.student_id] = trigger
     history = defaultdict(list)
     for event in db.scalars(select(BillingContact).where(BillingContact.organization_id == org)
-            .order_by(BillingContact.created_at.desc())):
+            .order_by(BillingContact.created_at.desc(), BillingContact.id.desc())):
         history[event.student_id].append(dict(task=event.task, outcome=event.outcome, follow_on=event.follow_on,
             created_at=event.created_at))
-    open_payments = dict(db.execute(select(Payment.id, Payment.student_id).where(
-        Payment.organization_id == org, Payment.status == PaymentStatus.PENDING)).all())
-    rows = []
-    for sid in sorted(set(amounts) | set(invoices) | set(history), key=str):
+    rows, states, checks = [], {}, []
+    for sid in sorted(set(amounts) | set(charges) | set(packs), key=str):
         balance = amounts.get(sid)
-        actionable = balance is not None and balance <= 2 and (sid in packs or sid in pending)
-        events = history[sid]
-        latest = events[0] if events else None
-        if latest and latest["follow_on"] and latest["task"].startswith("invoice/"):
-            pid = UUID(latest["task"].split("/")[1])
-            if open_payments.get(pid) == sid and not any(i["payment_id"] == pid for i in invoices[sid]):
-                payment = crm.scoped_get(db, Payment, org, pid)
-                money = crm.payment_financials(db, org, payment)
-                if money["balance_minor"] > 0:
-                    invoices[sid].append(dict(payment_id=pid, stage="follow", label="Повторний контакт",
-                        due_date=payment.due_date, amount_minor=money["balance_minor"]))
-        if not actionable and not invoices[sid]:
-            continue
-        student = students.get(sid) or crm.scoped_get(db, Student, org, sid)
-        contact = crm._primary_contact_for_student(db, org, sid)
-        if invoices[sid]:
-            first = invoices[sid][0]
-            task = f"invoice/{first['payment_id']}/{first['stage']}"
-            label = first["label"]
-            due = first["due_date"]
+        pack = packs.get(sid)
+        active = sid in students
+        paused = pack is not None and pack.status == SubscriptionStatus.PAUSED
+        bills = sorted(charges[sid], key=lambda i: (i["due"] is None, i["due"] or today))
+        first = bills[0] if bills else None
+        deadline = first["due"] if first else None
+        overdue = bool(deadline and deadline < today)
+        debt = balance is not None and balance < 0
+        stage = crm._payment_reminder_stage(deadline, today) if deadline else None
+        low = active and not paused and balance is not None and balance <= 2 and (pack or sid in pending)
+        if overdue:
+            label = stage[1]
+        elif debt:
+            label = "Борг за заняття"
+        elif first:
+            label = stage[1] if stage else "Очікується оплата" if deadline else "Рахунок без дати"
+        elif paused:
+            label = "Пауза"
+        elif balance == 0:
+            label = "Пакет закінчився"
+        elif balance == 1:
+            label = "Останнє оплачене заняття"
+        elif balance == 2:
+            label = "Залишилося два заняття"
+        elif balance and pack and pack.starts_on > today:
+            label = "Оплачено наперед"
+        elif balance:
+            label = "Оплачено"
         else:
-            task = f"visit/{packs.get(sid)}/{balance}"
-            label = ("Борг за заняття" if balance < 0 else "Пакет закінчився" if balance == 0
-                     else "Останнє оплачене заняття" if balance == 1 else "Залишилося два заняття")
-            due = next_dates.get(sid) if balance == 1 else None
+            continue
+        visit = next_dates.get(sid)
+        due = deadline if first else visit if balance == 1 and not paused else None
+        issues = []
+        if any(not b["due"] for b in bills):
+            issues.append("Рахунок без дати оплати")
+        if any(b["id"] != latest[sid] for b in bills):
+            issues.append("Неоплачений попередній рахунок")
+        if sid in duplicates:
+            issues.append("Можливе дублювання абонемента")
+        if pending.get(sid):
+            issues.append("Заняття без пакета")
+        if active and not paused and balance and balance > 0 and not visit:
+            issues.append("Є оплачені заняття без розкладу")
+        if active and pack and not paused and balance is not None and balance <= 0 and not bills:
+            if pack.auto_renew and rules[sid] == "last_lesson":
+                issues.append("Перевірити автопродовження · немає рахунку")
+            else:
+                issues.append("Узгодити продовження · немає рахунку")
+        student = students.get(sid) or crm.scoped_get(db, Student, org, sid)
+        name = " ".join(filter(None, [student.first_name, student.last_name]))
+        task = (f"invoice/{first['id']}/{stage[0] if stage else 'open'}" if first
+                else f"visit/{pack.id if pack else None}/{balance}")
+        events = history[sid]
+        last = events[0] if events else None
         follow = None
-        if latest:
-            same = latest["task"] == task
-            same_invoice = task.startswith("invoice/") and latest["task"].split("/")[:2] == task.split("/")[:2]
-            same_pack = latest["task"].startswith("visit/") and actionable and latest["task"].split("/")[1] in ({str(packs.get(sid))} | ({str(parents[sid])} if parents.get(sid) and balance <= 0 else set()))
-            if same or same_invoice or same_pack:
-                follow = latest["follow_on"]
-                if follow and follow <= today:
-                    label = "Повторний контакт"
-        rows.append(dict(student_id=sid, name=" ".join(filter(None, [student.first_name, student.last_name])),
+        if last:
+            previous = last["task"].split("/")
+            same = previous[:2] == task.split("/")[:2]
+            # Respect a promised date on a successor, but a casual call on the
+            # previous pack must not silence the first notice of a new bill.
+            promised = (last["outcome"] in ("promise", "retry") and pack and pack.renewal_of_id
+                        and previous[:2] == ["visit", str(pack.renewal_of_id)])
+            if same or (promised and (not first or invoice_packs[first["id"]] == pack.id)):
+                follow = last["follow_on"]
+        if follow and follow < today and (first or low):
+            issues.append("Пропущено повторний контакт")
+        urgent = overdue or debt or bool(deadline and deadline <= today)
+        waiting = bool(follow and follow > today and (not urgent or last["outcome"] in ("promise", "retry")))
+        states[sid] = dict(label=label, balance=balance, due=due, visit=visit, overdue=overdue,
+                           open_count=len(bills), amount=sum(i["amount"] for i in bills), waiting=waiting)
+        if issues:
+            checks.append(dict(student_id=sid, name=name, reasons=issues,
+                               plan_id=pack.plan_id if pack else None, payment_id=first["id"] if first else None,
+                               renew_id=pack.id if active and not paused and not bills and pack and balance is not None
+                               and balance <= 0 and sid not in duplicates and hardening._subscription_used_units(
+                                   db, org, pack.id) >= pack.lessons_included else None))
+        # Future invoices remain visible in the registry. Start outreach three
+        # days before the deadline, or earlier for actual debt or missing dates.
+        if not (debt or sid in pending or (first and (stage or not deadline or follow or (low and balance in (1, 2))))
+                or (low and not first)):
+            continue
+        contact = crm._primary_contact_for_student(db, org, sid)
+        rows.append(dict(student_id=sid, name=name,
             contact=contact.full_name if contact else None, phone=contact.phone if contact else None,
-            task=task, label=label, due=due, follow=follow, waiting=bool(follow and follow > today),
-            balance=balance, pending=pending.get(sid, 0), history=events[:10],
-            invoices=[dict(id=i["payment_id"], amount=i["amount_minor"], due=i["due_date"]) for i in invoices[sid]]))
+            task=task, label="Повторний контакт" if follow and follow <= today and not urgent else label,
+            due=due, follow=follow, waiting=waiting, balance=balance, pending=pending.get(sid, 0),
+            history=events[:10], invoices=bills))
     review = db.execute(select(Student.first_name, Student.last_name, LessonSession.starts_at, LessonSession.id)
         .select_from(Attendance).join(Student, Student.id == Attendance.student_id)
         .join(LessonSession, LessonSession.id == Attendance.session_id)
@@ -224,5 +288,18 @@ def control(db, org):
                LessonSession.status == LessonStatus.COMPLETED, Attendance.status == AttendanceStatus.PRESENT,
                SubscriptionUsage.id.is_(None), AttendanceDecision.pending_unit.is_(None))
         .order_by(LessonSession.starts_at.desc())).all()
+    # A usage without the corresponding mark is a review item, never a reason
+    # to automatically reverse a historical receipt or create another debt.
+    unmatched = db.execute(select(Student.first_name, Student.last_name, LessonSession.starts_at, LessonSession.id)
+        .select_from(SubscriptionUsage).join(Student, Student.id == SubscriptionUsage.student_id)
+        .join(LessonSession, LessonSession.id == SubscriptionUsage.session_id)
+        .outerjoin(Attendance, (Attendance.id == SubscriptionUsage.attendance_id) &
+                   (Attendance.student_id == Student.id) & (Attendance.session_id == LessonSession.id)
+                   & (Attendance.organization_id == org))
+        .where(SubscriptionUsage.organization_id == org, Student.organization_id == org,
+               LessonSession.organization_id == org, Attendance.id.is_(None))).all()
     return dict(rows=sorted(rows, key=lambda r: (r["waiting"], r["balance"] or 0, r["name"])),
-        balances=amounts, today=today, review=[dict(name=f"{a} {b or ''}", starts_at=t, lesson_id=i) for a,b,t,i in review])
+        balances=amounts, states=states, checks=checks, today=today, review=[
+            dict(name=f"{a} {b or ''}", starts_at=t, lesson_id=i, reason=reason)
+            for records, reason in [(review, "Відвідування без списання"), (unmatched, "Списання без відмітки")]
+            for a, b, t, i in records])

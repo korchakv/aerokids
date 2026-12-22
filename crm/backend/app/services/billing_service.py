@@ -286,10 +286,8 @@ def subscription_usage_summary(db: Session, org_id: UUID, subscription: StudentS
     if included is None and subscription.period_days is None:
         # Legacy row created before tariff snapshots existed.
         included = plan.lessons_included
-    used = db.scalar(select(func.coalesce(func.sum(SubscriptionUsage.units), 0)).where(
-        SubscriptionUsage.organization_id == org_id,
-        SubscriptionUsage.subscription_id == subscription.id,
-    )) or 0
+    from app.services.hardening import _subscription_used_units
+    used = _subscription_used_units(db, org_id, subscription.id)
     remaining = max(0, included - int(used)) if included is not None else None
     return {"used_lessons": int(used), "remaining_lessons": remaining, "needs_renewal": remaining == 0 if remaining is not None else False}
 
@@ -660,6 +658,20 @@ def create_subscription_charge(db: Session, org_id: UUID, data, actor_user_id: U
     organization = require_organization(db, org_id)
     student = scoped_get(db, Student, org_id, data.student_id)
     plan = scoped_get(db, SubscriptionPlan, org_id, data.plan_id)
+    reviewed = getattr(data, "reviewed_subscription_id", None)
+    if reviewed:
+        # Only an explicit staff confirmation can recover a missed renewal.
+        # Re-read under a student lock in case another staff member got here first.
+        from app.services import hardening, lesson_control
+        db.scalar(select(Student.id).where(Student.organization_id == org_id,
+                  Student.id == student.id).with_for_update())
+        parent = scoped_get(db, StudentSubscription, org_id, reviewed)
+        match = next((item for item in lesson_control.control(db, org_id)["checks"]
+                      if item["student_id"] == student.id and item["renew_id"] == reviewed), None)
+        if (not match or parent.plan_id != plan.id or parent.student_id != student.id
+                or data.starts_on < hardening.organization_today(db, org_id)
+                or (data.due_date and data.due_date < hardening.organization_today(db, org_id))):
+            raise HTTPException(409, "Стан абонемента змінився. Оновіть контроль оплат.")
     if not plan.is_active:
         raise HTTPException(status_code=409, detail="Неактивний тариф не можна призначити новому абонементу")
     if data.discount_minor > plan.price_minor:
@@ -718,6 +730,7 @@ def create_subscription_charge(db: Session, org_id: UUID, data, actor_user_id: U
         student_id=student.id,
         plan_id=plan.id,
         group_id=group_id,
+        renewal_of_id=reviewed,
         starts_on=starts_on,
         ends_on=_subscription_end_date(starts_on, plan.period_days),
         price_minor=plan.price_minor,
@@ -754,6 +767,7 @@ def create_subscription_charge(db: Session, org_id: UUID, data, actor_user_id: U
             "subscription_id": str(subscription.id),
             "plan_id": str(plan.id),
             "amount_minor": amount_minor,
+            "reviewed_subscription_id": str(reviewed) if reviewed else None,
             "starts_on": starts_on.isoformat(),
             "due_date": payment.due_date.isoformat() if payment.due_date else None,
         },
@@ -1006,24 +1020,7 @@ def paginate_payments(
         .scalar_subquery()
     )
 
-    latest_payment_rows = (
-        select(
-            Payment.id.label("payment_id"),
-            func.row_number().over(
-                partition_by=Payment.student_id,
-                order_by=(Payment.created_at.desc(), Payment.id.desc()),
-            ).label("student_payment_rank"),
-        )
-        .where(Payment.organization_id == org_id)
-        .subquery()
-    )
-    filters = [
-        Payment.organization_id == org_id,
-        exists(select(1).where(
-            latest_payment_rows.c.payment_id == Payment.id,
-            latest_payment_rows.c.student_payment_rank == 1,
-        )),
-    ]
+    filters = [Payment.organization_id == org_id]
     if status is not None:
         filters.append(Payment.status == status)
     if overdue is True:
@@ -1064,6 +1061,24 @@ def paginate_payments(
             .correlate(Payment)
         )
         filters.append(or_(Payment.note.ilike(pattern), student_match, contact_match))
+
+    # Filter first. One row per pupil, prioritising the oldest outstanding
+    # deadline over a more recent receipt. The archive retains every invoice.
+    debt = and_(Payment.status == PaymentStatus.PENDING, balance > 0)
+    ranked = (
+        select(Payment.id.label("pid"), func.row_number().over(
+            partition_by=Payment.student_id,
+            order_by=(
+                case((debt, 0), (Payment.status == PaymentStatus.CANCELLED, 2), else_=1),
+                case((debt, Payment.due_date)).asc().nulls_last(),
+                Payment.created_at.desc(), Payment.id.desc(),
+            ),
+        ).label("position"))
+        .outerjoin(transaction_totals, transaction_totals.c.payment_id == Payment.id)
+        .where(*filters).subquery()
+    )
+    filters = [Payment.organization_id == org_id,
+               Payment.id.in_(select(ranked.c.pid).where(ranked.c.position == 1))]
 
     total = int(db.scalar(
         select(func.count(Payment.id))
@@ -1382,7 +1397,8 @@ def list_payment_transactions(db: Session, org_id: UUID, payment_id: UUID) -> li
 
 def payment_summary(db: Session, org_id: UUID) -> dict:
     rows = list(db.scalars(select(Payment).where(Payment.organization_id == org_id)))
-    today = date.today()
+    from app.services.hardening import organization_today
+    today = organization_today(db, org_id)
     paid_minor = 0
     pending_minor = 0
     overdue_minor = 0

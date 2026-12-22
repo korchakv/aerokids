@@ -407,6 +407,18 @@ def test_individual_student_can_consume_and_safely_reverse_auto_renewal(client):
         assert parent.status == SubscriptionStatus.EXPIRED
         assert len(children) == 1
 
+    subscriptions = client.get("/student-subscriptions", headers=headers(org)).json()
+    current = next(x for x in subscriptions if x["id"] == parent_id)
+    assert current["used_lessons"] == 1 and current["remaining_lessons"] == 0
+    later = lesson_date + timedelta(days=3)
+    assert client.post("/individual-lessons", headers=headers(org), json={
+        "student_id": student["id"], "starts_at": f"{later.isoformat()}T14:00:00+03:00",
+        "duration_minutes": 60,
+    }).is_success
+    assert client.post("/billing/renewals/run", headers=headers(org), json={}).is_success
+    bills = client.get("/payments", headers=headers(org)).json()
+    assert any(bill["subscription_id"] != parent_id and bill["due_date"] == later.isoformat() for bill in bills)
+
     corrected = client.put(f"/individual-lessons/{lesson.json()['id']}/attendance", headers=headers(org), json={
         "status": "absent",
     })

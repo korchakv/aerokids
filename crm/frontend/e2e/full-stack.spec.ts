@@ -573,3 +573,32 @@ test("compact navigation and dialogs work with keyboard and touch", async ({ pag
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
 });
+
+test("one overdue invoice is counted once and visible with zero paid visits", async ({ page }) => {
+  const sid = "billing-sample";
+  await page.route("**/reports/overview", async route => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.payments = { paid_count: 0, paid_minor: 0, pending_count: 1, pending_minor: 200000,
+      overdue_count: 1, overdue_minor: 200000 };
+    await route.fulfill({ response, json: report });
+  });
+  await page.route("**/billing/control", route => route.fulfill({ json: {
+    rows: [], balances: { [sid]: 0 }, today: "2026-12-22", review: [],
+    states: { [sid]: { label: "Прострочено", balance: 0, overdue: true, open_count: 1, amount: 200000 } },
+    checks: [{ student_id: sid, name: "Учень тест", reasons: ["Неоплачений попередній рахунок"] }]
+  }}));
+  await page.route("**/payments/page?*", route => route.fulfill({ json: { total: 1, items: [{
+    id: "sample-receipt", student_id: sid, student_name: "Учень тест", status: "pending",
+    due_date: "2026-12-21", amount_minor: 200000, balance_minor: 200000, adjusted_amount_minor: 200000,
+    paid_minor: 0, refunded_minor: 0, credit_minor: 0
+  }] }}));
+  await login(page);
+  await navigate(page, "Оплати");
+  await expect(page.locator(".paymentStats article").nth(1).locator("strong")).toHaveText(/2\s?000/);
+  await expect(page.locator(".paymentStats article").nth(1).locator("small")).toContainText("1 ");
+  await expect(page.locator(".paymentRow .paymentStatus")).toHaveText("Прострочено");
+  await expect(page.locator(".billingLine")).toContainText("0 зан.");
+  await page.getByRole("button", {name: /Потребують перевірки/}).click();
+  await expect(page.getByText("Неоплачений попередній рахунок")).toBeVisible();
+});

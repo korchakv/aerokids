@@ -255,3 +255,68 @@ def test_finalizing_partial_roster_checks_debt_for_earlier_marks(client):
     assert response.status_code == 409, response.text
     assert school.get()["balances"][school.sid] == -2
     assert [row["student_id"] for row in school.get(f"/lesson-sessions/{third}/attendance")] == [school.sid]
+
+
+def test_finished_pack_is_reviewed_without_silent_rebilling(client):
+    school = School(client, 1)
+    school.pay(school.charge(False))
+    school.mark(school.lesson(1))
+    previous = school.get("/student-subscriptions")[0]["id"]
+    enabled = client.patch(f"/student-subscriptions/{previous}/auto-renew",
+                           headers=school.headers, json={"auto_renew": True})
+    assert enabled.is_success
+    school.lesson(3)
+    school.post("/billing/renewals/run")
+    control = school.get()
+    assert control["states"][school.sid]["label"] == "Пакет закінчився"
+    assert control["checks"][0]["renew_id"] == previous
+    assert len(school.get("/payments")) == 1
+    body = dict(student_id=school.sid, plan_id=school.plan, group_id=school.group,
+                starts_on=control["today"], auto_renew=True, reviewed_subscription_id=previous)
+    result = school.post("/billing/charges", **body)
+    assert result["subscription"]["renewal_of_id"] == previous
+    assert result["payment"]["status"] == "pending"
+    assert client.post("/billing/charges", headers=school.headers, json=body).status_code == 409
+    assert len(school.get("/payments")) == 2
+    assert school.get()["states"][school.sid]["open_count"] == 1
+
+
+def test_new_invoice_does_not_inherit_routine_call(client):
+    school = School(client, 2)
+    school.pay(school.charge())
+    a, b, _ = [school.lesson(i) for i in (1, 2, 3)]
+    school.mark(a)
+    school.post("/billing/contact", student_id=school.sid, task=school.get()["rows"][0]["task"], outcome="called")
+    assert school.get()["rows"][0]["waiting"]
+    school.mark(b)
+    control = school.get()
+    assert not control["rows"][0]["waiting"]
+    assert control["rows"][0]["label"] == "Оплата наближається"
+    assert control["states"][school.sid]["balance"] == 0
+
+
+def test_unpaid_pack_is_not_an_exhausted_paid_pack(client):
+    school = School(client)
+    today = date.fromisoformat(school.get()["today"])
+    result = school.post("/billing/charges", student_id=school.sid, plan_id=school.plan,
+                         group_id=school.group, starts_on=str(today), due_date=str(today + timedelta(days=6)))
+    control = school.get()
+    assert not control["rows"]
+    assert control["states"][school.sid]["label"] == "Очікується оплата"
+    assert school.balance() == 0
+    school.pay(result["payment"]["id"], 125000)
+    assert school.balance() == 4
+
+
+def test_older_debt_survives_new_receipt_and_is_counted_once(client):
+    school = School(client)
+    today = date.fromisoformat(school.get()["today"])
+    old = school.post("/payments", student_id=school.sid, amount_minor=200000, due_date=str(today-timedelta(days=1)))
+    school.pay(school.post("/payments", student_id=school.sid, amount_minor=250000)["id"])
+    control = school.get()
+    assert control["states"][school.sid]["overdue"]
+    assert control["checks"][0]["payment_id"] == old["id"]
+    assert school.get("/payments/page?overdue=true")["items"][0]["id"] == old["id"]
+    report = school.get("/reports/overview")["payments"]
+    assert report["pending_minor"] == report["overdue_minor"] == 200000
+    assert report["pending_count"] == report["overdue_count"] == 1

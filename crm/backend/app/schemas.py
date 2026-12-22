@@ -854,6 +854,7 @@ class PaymentCreate(BaseModel):
 
 
 class SubscriptionChargeCreate(BaseModel):
+    reviewed_subscription_id: UUID | None = None
     student_id: UUID
     plan_id: UUID
     group_id: UUID | None = None

@@ -51,14 +51,15 @@ def test_payment_page_aggregates_ledger_and_filters_overdue(client):
     assert page.status_code == 200, page.text
     assert page.json()["total"] == 1
     first = page.json()["items"][0]
-    assert first["id"] == paid["id"]
+    assert first["id"] == overdue["id"]
     assert first["student_name"] == "Марко"
     assert first["contact_name"] == "Олена Платник"
-    assert first["balance_minor"] == 0
+    assert first["balance_minor"] == 60000
 
     overdue_page = client.get("/payments/page?overdue=true&limit=10", headers=headers)
     assert overdue_page.status_code == 200, overdue_page.text
-    assert overdue_page.json()["total"] == 0
+    assert overdue_page.json()["total"] == 1
+    assert overdue_page.json()["items"][0]["id"] == overdue["id"]
 
     paid_page = client.get("/payments/page?status=paid&limit=10", headers=headers)
     assert paid_page.status_code == 200, paid_page.text
