@@ -13,6 +13,7 @@ import { candidateCompatibility, MatchBadge } from "./matching";
 import type { GroupItem } from "./types";
 
 type GroupDetailDrawerProps = {
+  billingStates?: import("../billing/BillingControl").Control["states"];
   groupId: EntityId | null;
   selectedGroup?: GroupItem;
   groupDetail: ApiGroupDetail | null;
@@ -78,6 +79,7 @@ type GroupDetailDrawerProps = {
 };
 
 export function GroupDetailDrawer({
+  billingStates,
   groupId,
   selectedGroup,
   groupDetail,
@@ -241,10 +243,11 @@ export function GroupDetailDrawer({
         </div>
         {groupDetail.members.length === 0 && <div className="emptyState">У групі немає активних або призупинених учнів.</div>}
         {groupDetail.members.map((member) => {
-          const billingLabel = member.billing?.status === "overdue" ? "Прострочено" : member.billing?.status === "due" ? "Оплата сьогодні" : member.billing?.status === "upcoming" ? "Очікується" : member.billing?.status === "current" ? "Сплачено" : "Без тарифу";
+          const finance = billingStates?.[member.student_id];
+          const billingLabel = finance?.label ?? (member.billing?.status === "overdue" ? "Прострочено" : member.billing?.status === "due" ? "Оплата сьогодні" : member.billing?.status === "upcoming" ? "Очікується" : member.billing?.status === "current" ? "Сплачено" : "Без тарифу");
           const latestPayment = member.payments.find((payment) => payment.balance_minor > 0) ?? member.payments[0];
           const usage = member.billing?.lessons_included != null ? `${member.billing.lessons_used ?? 0}/${member.billing.lessons_included}` : null;
-          const remaining = member.billing?.lessons_remaining;
+          const remaining = finance?.balance ?? member.billing?.lessons_remaining;
           return <article className="groupMemberCard groupMemberCardCompact groupRosterRow" key={member.student_id}>
             <div className="groupMemberIdentityCell groupRosterIdentity">
               <div className="groupMemberTop">
@@ -273,7 +276,7 @@ export function GroupDetailDrawer({
               <button className="groupMemberMetricButton paymentMetric groupRosterPayment" onClick={() => onOpenStudentPayments(member.student_id, latestPayment?.id)}>
                 <span className="groupRosterMetricHead"><small>Оплата</small><b className={"groupPaymentBadge " + member.billing.status}>{billingLabel}</b></span>
                 <span className="groupRosterPlan"><b>{member.billing.plan_name ?? "Тариф не вказано"}</b>{usage && <small>{usage} занять{remaining != null ? " · залишилось " + remaining : ""}</small>}</span>
-                <span className="groupRosterPaymentFooter"><small>{member.billing.next_due_date ? "Оплатити до " + new Date(member.billing.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : "Дата оплати ще не настала"}</small><b className={member.billing.amount_due_minor > 0 ? "debt" : "paid"}>{member.billing.amount_due_minor > 0 ? "Борг " + money(member.billing.amount_due_minor / 100) : "Оплачено"}</b></span>
+                <span className="groupRosterPaymentFooter"><small>{member.billing.next_due_date ? (member.billing.amount_due_minor ? "Оплатити до " : "Наступне заняття · ") + new Date(member.billing.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : member.billing.amount_due_minor ? "Без дати" : ""}</small><b className={member.billing.amount_due_minor > 0 ? "debt" : "paid"}>{member.billing.amount_due_minor > 0 ? "До сплати · " + money(member.billing.amount_due_minor / 100) : ""}</b></span>
               </button>
               {member.payments.length > 0 && <details className="memberPayments memberPaymentsInline groupRosterHistory">
                 <summary>Історія оплат ({member.payments.length})</summary>

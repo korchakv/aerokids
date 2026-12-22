@@ -150,6 +150,16 @@ def run_renewals(
         payment.due_date = weekly_attendance.first_group_lesson_date(
             db, org_id, pack.group_id or group_id, pack.student_id, pack.starts_on,
         )
+    from app.models.hardening_extensions import IndividualDerivedBilling
+    from app.services.reconciliation import _individual_next_start
+    for bill, source in db.execute(select(Payment, IndividualLessonSession)
+            .join(IndividualDerivedBilling, IndividualDerivedBilling.payment_id == Payment.id)
+            .join(IndividualLessonSession, IndividualLessonSession.id == IndividualDerivedBilling.session_id)
+            .where(Payment.organization_id == org_id, IndividualDerivedBilling.organization_id == org_id,
+                   IndividualLessonSession.organization_id == org_id,
+                   IndividualLessonSession.student_id == Payment.student_id,
+                   Payment.status == PaymentStatus.PENDING, Payment.due_date.is_(None))):
+        bill.due_date = _individual_next_start(db, org_id, source)
     resumed = _resume_due_pauses(db, org_id, today, actor_user_id)
     expired_rows = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org_id,
@@ -200,7 +210,8 @@ def run_renewals(
             # Lesson-triggered tariffs renew from attendance processing only
             # after the final included lesson is consumed. Calendar expiry is
             # not a reason to pre-create their next subscription/payment.
-            if plan.renewal_trigger != "date":
+            from app.services.tariff_hardening import effective_plan
+            if effective_plan(db, org_id, current, plan).renewal_trigger != "date":
                 break
             existing_child = db.scalar(select(StudentSubscription).where(
                 StudentSubscription.organization_id == org_id,

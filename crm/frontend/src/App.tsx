@@ -270,6 +270,7 @@ function App() {
   const [paymentDueDate, setPaymentDueDate] = useState(() => defaultPaymentDueDate());
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [subscriptions, setSubscriptions] = useState<ApiStudentSubscription[]>([]);
+  const [reviewedId, setReviewedId] = useState<string | null>(null);
   const [paymentAutoRenew, setPaymentAutoRenew] = useState(true);
   const [paymentContext, setPaymentContext] = useState("");
   const [paymentActionId, setPaymentActionId] = useState<EntityId | null>(null);
@@ -2636,6 +2637,7 @@ function App() {
   };
 
   const openPaymentForm = () => {
+    setReviewedId(null);
     const nextStudentId = activeStudents.some((student) => student.id === paymentStudentId)
       ? paymentStudentId
       : (activeStudents[0]?.id ?? "");
@@ -2652,6 +2654,8 @@ function App() {
   };
 
   const goToPayment = (paymentId: EntityId) => {
+    const selected = payments.find(p => p.id === paymentId);
+    if (selected) return goToStudentPayments(selected.studentId, paymentId);
     setFocusedPaymentId(paymentId);
     setActive("Оплати");
     window.setTimeout(() => {
@@ -2691,14 +2695,16 @@ function App() {
   };
 
   const goToStudentPayments = (studentId: EntityId, preferredId?: EntityId) => {
-    const studentPayments = payments.filter((payment) => payment.studentId === studentId).sort((a, b) => dateValue(b.dueDate) - dateValue(a.dueDate));
-    const paymentId = preferredId ?? studentPayments.find((payment) => payment.balanceAmount > 0)?.id ?? studentPayments[0]?.id;
+    const name = control?.rows.find(r => r.student_id === studentId)?.name ??
+      control?.checks?.find(r => r.student_id === studentId)?.name ?? leads.find(l => l.id === studentId)?.child;
+    setPaymentRegistryStatus("all");
+    setPaymentRegistryOverdue("all");
+    setPaymentRegistryOffset(0);
+    setPaymentRegistryQuery(name ?? "");
     closeGroupDetail();
     setActive("Оплати");
-    if (paymentId) {
-      setFocusedPaymentId(paymentId);
-      window.setTimeout(() => document.getElementById("payment-" + paymentId)?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
-    }
+    setFocusedPaymentId(preferredId ?? payments.find(p => p.studentId === studentId && p.status !== "cancelled" && p.balanceAmount > 0)?.id ?? null);
+    window.setTimeout(() => document.querySelector(".paymentsPanel")?.scrollIntoView({block:"start"}), 100);
   };
 
   const createPayment = async () => {
@@ -2719,8 +2725,9 @@ function App() {
         await apiPost("/billing/charges", {
           student_id: paymentStudentId,
           plan_id: paymentPlanId,
-          group_id: studentGroup(paymentStudentId)?.id ?? null,
-          starts_on: localDateInput(new Date()),
+          reviewed_subscription_id: reviewedId,
+          group_id: reviewedId ? subscriptions.find(p => p.id === reviewedId)?.group_id ?? null : studentGroup(paymentStudentId)?.id ?? null,
+          starts_on: control?.today ?? localDateInput(new Date()),
           due_date: paymentDueDate || null,
           discount_minor: 0,
           note: plan.name,
@@ -3032,7 +3039,7 @@ function App() {
   const visiblePaymentTotal = apiEnabled ? paymentRegistryTotal : demoPaymentFilteredRows.length;
   const paymentCounts = overviewReport ? {
     paid: overviewReport.payments.paid_count,
-    pending: overviewReport.payments.pending_count + overviewReport.payments.overdue_count,
+    pending: overviewReport.payments.pending_count,
     overdue: overviewReport.payments.overdue_count,
   } : {
     paid: payments.filter((payment) => payment.status === "paid").length,
@@ -3041,7 +3048,7 @@ function App() {
   };
   const paymentTotals = overviewReport ? {
     paid: overviewReport.payments.paid_minor / 100,
-    pending: (overviewReport.payments.pending_minor + overviewReport.payments.overdue_minor) / 100,
+    pending: overviewReport.payments.pending_minor / 100,
     overdue: overviewReport.payments.overdue_minor / 100,
   } : {
     paid: payments.reduce((sum, payment) => sum + Math.max(0, payment.paidAmount - payment.refundedAmount), 0),
@@ -3442,21 +3449,9 @@ function App() {
       if (priority !== 0) return priority;
       return dateValue(a.nextContactAt, dateValue(a.createdAt)) - dateValue(b.nextContactAt, dateValue(b.createdAt));
     }) : [];
-  const dashboardPaymentTasks = canSeePayments ? payments
-    .filter((payment) => payment.balanceAmount > 0 && payment.status !== "cancelled" && Boolean(payment.dueDate) && payment.dueDate <= todayKey)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.balanceAmount - a.balanceAmount) : [];
-  const latestSubscriptionByStudent = new Map<EntityId, ApiStudentSubscription>();
-  for (const subscription of [...subscriptions].sort((a, b) =>
-    b.starts_on.localeCompare(a.starts_on) || b.id.localeCompare(a.id)
-  )) {
-    if (!latestSubscriptionByStudent.has(subscription.student_id)) {
-      latestSubscriptionByStudent.set(subscription.student_id, subscription);
-    }
-  }
-  const renewalSubscriptionTasks = canSeePayments
-    ? [...latestSubscriptionByStudent.values()].filter((item) => item.status === "active" && item.needs_renewal)
-    : [];
-  const dashboardTaskCount = dashboardLeadTasks.length + dashboardPaymentTasks.length + renewalSubscriptionTasks.length;
+  const dashboardPaymentTasks = canSeePayments ? control?.rows.filter(r => !r.waiting) ?? [] : [];
+  const reviewCount = (control?.checks?.length ?? 0) + (control?.review.length ?? 0);
+  const dashboardTaskCount = dashboardLeadTasks.length + dashboardPaymentTasks.length;
   const searchTerm = normalizedSearch(searchQuery);
   const searchLeads = searchTerm ? leads.filter((item) =>
     [item.child, item.parent, item.phone, item.childPhone, item.source, item.status, studentGroup(item.id)?.name]
@@ -3551,21 +3546,33 @@ function App() {
 
         {canSeePayments && session && (active === "Дашборд" || active === "Оплати") && controlError &&
           <div role="alert">{controlError} <button className="search" onClick={() => void refreshControl(session)}>Оновити</button></div>}
-        {active === "Дашборд" && canSeePayments && control && (control.rows.some(r => !r.waiting || (r.balance ?? 0) < 0 || r.pending > 0) || control.review.length > 0) && <button className="search dashboardFinance" onClick={() => setActive("Оплати")}>
-          Зв’язатися · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {control.review.length}
+        {active === "Дашборд" && canSeePayments && control && (control.rows.some(r => !r.waiting || (r.balance ?? 0) < 0 || r.pending > 0) || reviewCount > 0) && <button className="search dashboardFinance" onClick={() => setActive("Оплати")}>
+          Зв’язатися · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {reviewCount}
         </button>}
         {active === "Оплати" && session && canSeePayments && control && <BillingControl data={control} session={session}
-          refresh={() => refreshControl(session)} open={id => {setPaymentRegistryQuery(control.rows.find(r => r.student_id === id)?.name ?? ""); setPaymentRegistryOffset(0); goToStudentPayments(id);}} lesson={goToLesson}/>}
+          refresh={() => refreshControl(session)} open={goToStudentPayments} lesson={goToLesson}
+          renew={item => {
+            const pack = subscriptions.find(p => p.id === item.renew_id);
+            if (!pack || !activeStudents.some(s => s.id === item.student_id) ||
+                !plans.some(p => p.id === pack.plan_id && p.isActive && p.price > 0)) {
+              setWorkspaceError("Перевірте активність учня й тарифу та оновіть сторінку.");
+              return;
+            }
+            openPaymentForm();
+            setReviewedId(pack.id);
+            setPaymentStudentId(item.student_id);
+            setPaymentPlanId(pack.plan_id);
+            setPaymentAutoRenew(pack.auto_renew);
+            setPaymentDueDate(control.states?.[item.student_id]?.visit ?? "");
+          }}/>}
         {active === "Відвідування" && journalNotice && <div role="status" className="panel">{journalNotice}</div>}
         {active === "Відвідування" && journalFailed && <button className="search" onClick={() => reloadJournal(x=>x+1)}>Оновити журнал</button>}
         {active === "Дашборд" && <DashboardView
           groups={groups}
           leads={leads}
-          plans={plans}
           todayLessons={todayLessons}
           todayTrials={todayTrials}
           dashboardLeadTasks={dashboardLeadTasks}
-          renewalSubscriptionTasks={renewalSubscriptionTasks}
           dashboardPaymentTasks={dashboardPaymentTasks}
           dashboardTaskCount={dashboardTaskCount}
           todayKey={todayKey}
@@ -3576,7 +3583,7 @@ function App() {
           onOpenGroup={goToGroup}
           onOpenLead={openLead}
           onOpenStudent={(studentId) => { setSelectedStudentId(studentId); setActive("Учні"); }}
-          onOpenPayment={goToPayment}
+          onOpenPayment={goToStudentPayments}
         />}
 
         {active === "Заявки" && <section className="panel leadsPage">
@@ -3645,6 +3652,7 @@ function App() {
           onNextPage={() => setStudentRegistryOffset((value) => value + REGISTRY_PAGE_SIZE)}
           studentStates={registryStudentStates}
           groupForStudent={studentGroup}
+          billingStates={control?.states}
           studentBilling={studentRegistryBilling}
           payments={payments}
           showBilling={canSeePayments}
@@ -3772,6 +3780,9 @@ function App() {
 
         {active === "Оплати" && <PaymentsView
           payments={visiblePaymentRows}
+          allPayments={payments}
+          billingStates={control?.states}
+          today={control?.today ?? todayKey}
           onLoadPaymentArchive={async (studentId) => {
             if (!session) return [];
             const history = await loadStudentPayments(session, studentId);
@@ -4004,7 +4015,7 @@ function App() {
         onDelete={deleteLocationDemo}
       />
 
-      <GroupDetailDrawer
+      <GroupDetailDrawer billingStates={control?.states}
         groupId={selectedGroupId}
         selectedGroup={selectedGroup ?? undefined}
         groupDetail={groupDetail}
@@ -4113,7 +4124,8 @@ function App() {
         subscriptions={subscriptions}
         activeStudents={activeStudents}
         money={money}
-        paymentMinDate={localDateInput(new Date())}
+        reviewing={!!reviewedId}
+        paymentMinDate={control?.today ?? localDateInput(new Date())}
         showPlanForm={showPlanForm}
         planEditId={planEditId}
         planName={planName}

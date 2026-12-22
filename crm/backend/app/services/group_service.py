@@ -590,9 +590,11 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 (item for item in payment_rows if item.paid_minor - item.refunded_minor > 0),
                 None,
             )
-            if pending and total_remaining_lessons == 0:
+            if pending:
+                next_due_date = min((bill.due_date for bill in pending if bill.due_date), default=None)
+            if pending and next_due_date and next_due_date < today:
                 billing_status = "overdue"
-            elif pending and total_remaining_lessons == 1:
+            elif pending and next_due_date == today:
                 billing_status = "due"
             elif pending:
                 billing_status = "upcoming"

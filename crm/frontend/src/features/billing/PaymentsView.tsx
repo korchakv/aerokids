@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { UiIcon } from "../../components/UiIcon";
-import type { ApiPaymentReminder, ApiStudentSubscription, WorkspaceStudent } from "../../api";
+import type { Control } from "./BillingControl";
+import type { ApiStudentSubscription, WorkspaceStudent } from "../../api";
 import type { EntityId, Lead } from "../leads/model";
 import type { PaymentDemo, PlanDemo } from "./model";
 
@@ -15,6 +16,9 @@ type PaymentStatusFilter = "all" | "pending" | "paid" | "refunded" | "cancelled"
 type PaymentOverdueFilter = "all" | "yes" | "no";
 
 type PaymentsViewProps = {
+  billingStates?: Control["states"];
+  allPayments: PaymentDemo[];
+  today: string;
   payments: PaymentDemo[];
   onLoadPaymentArchive: (studentId: string) => Promise<PaymentDemo[]>;
   plans: PlanDemo[];
@@ -55,7 +59,7 @@ type PaymentsViewProps = {
 };
 
 export function PaymentsView({
-  payments,
+  payments, allPayments, billingStates, today,
   onLoadPaymentArchive,
   plans,
   subscriptions,
@@ -99,6 +103,13 @@ export function PaymentsView({
   const [archiveCache, setArchiveCache] = useState<Record<string, PaymentDemo[]>>({});
   const [archiveLoadingIds, setArchiveLoadingIds] = useState<string[]>([]);
   const [archiveErrors, setArchiveErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setArchiveCache({});
+    setExpandedArchiveIds([]);
+  }, [allPayments]);
+  useEffect(() => {
+    if (!loading && focusedPaymentId) document.getElementById("payment-" + focusedPaymentId)?.scrollIntoView({block:"center"});
+  }, [focusedPaymentId, payments, loading]);
   const togglePaymentArchive = async (studentId: string) => {
     const isExpanded = expandedArchiveIds.includes(studentId);
     if (isExpanded) {
@@ -118,7 +129,14 @@ export function PaymentsView({
       setArchiveLoadingIds((current) => current.filter((id) => id !== studentId));
     }
   };
-  const paymentGroups = payments.reduce<Array<{ studentId: string; items: PaymentDemo[] }>>((groups, payment) => {
+  const overdue = (p:PaymentDemo) => p.status !== "cancelled" && p.balanceAmount > 0 && !!p.dueDate && p.dueDate < today;
+  // The server pages pupils. Keep each of their other open invoices actionable.
+  const currentRows = payments.flatMap(main => [main, ...allPayments.filter(p =>
+    p.studentId === main.studentId && p.id !== main.id && p.balanceAmount > 0 &&
+    (p.status === "pending" || p.status === "overdue") && (statusFilter === "all" || statusFilter === "pending") &&
+    (overdueFilter === "all" || (overdueFilter === "yes") === overdue(p))
+  ).map(p => ({...p, studentName:main.studentName, contactName:main.contactName, contactPhone:main.contactPhone}))]);
+  const paymentGroups = currentRows.reduce<Array<{ studentId: string; items: PaymentDemo[] }>>((groups, payment) => {
     let group = groups.find((item) => item.studentId === payment.studentId);
     if (!group) { group = { studentId: payment.studentId, items: [] }; groups.push(group); }
     group.items.push(payment);
@@ -148,8 +166,8 @@ export function PaymentsView({
     <div className="paymentsMain">
       <section className="paymentStats">
         <article><span>Сплачено</span><strong>{money(paymentTotals.paid)}</strong><small>{paymentCounts.paid} платежів</small></article>
-        <article><span>Очікується</span><strong>{money(paymentTotals.pending)}</strong><small>{paymentCounts.pending} рахунків</small></article>
-        <article><span>Прострочено</span><strong>{money(paymentTotals.overdue)}</strong><small>{paymentCounts.overdue} боргів</small></article>
+        <article><span>Усього до сплати</span><strong>{money(paymentTotals.pending)}</strong><small>{paymentCounts.pending} рахунків</small></article>
+        <article><span>З них прострочено</span><strong>{money(paymentTotals.overdue)}</strong><small>{paymentCounts.overdue} боргів</small></article>
       </section>
 
       <article className="panel paymentsPanel">
@@ -157,7 +175,7 @@ export function PaymentsView({
         <div className="paymentRegistryControls">
           <label className="registrySearch"><span>Пошук</span><input data-testid="payments-search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Учень, контакт або примітка" /></label>
           <label className="candidateSelect">Статус<select value={statusFilter} onChange={(event) => onStatusFilterChange(event.target.value as PaymentStatusFilter)}>
-            <option value="all">Усі</option><option value="pending">Очікується</option><option value="paid">Сплачено</option><option value="refunded">Повернено</option><option value="cancelled">Скасовано</option>
+            <option value="all">Усі</option><option value="pending">Неоплачені</option><option value="paid">Сплачено</option><option value="refunded">Повернено</option><option value="cancelled">Скасовано</option>
           </select></label>
           <label className="candidateSelect">Прострочення<select value={overdueFilter} onChange={(event) => onOverdueFilterChange(event.target.value as PaymentOverdueFilter)}>
             <option value="all">Усі</option><option value="yes">Прострочені</option><option value="no">Без прострочення</option>
@@ -168,44 +186,31 @@ export function PaymentsView({
         </div>
         {error && <div className="registryError" role="alert">{error}</div>}
         <div className={"paymentTable " + (loading ? "registryLoading" : "")}>
-          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>Наступна оплата</span><span>Статус</span><span>Дії</span></div>
+          <div className="paymentRow paymentHead"><span>Дитина / відповідальний</span><span>Абонемент</span><span>Нараховано / залишок</span><span>Оплатити до</span><span>Стан рахунку</span><span>Дії</span></div>
           {!loading && payments.length === 0 && <div className="emptyState">{query.trim() || statusFilter !== "all" || overdueFilter !== "all" ? "За цим фільтром оплат не знайдено." : "Оплат поки немає."}</div>}
           {loading && payments.length === 0 && <div className="emptyState">Завантаження оплат…</div>}
           {paymentGroups.map((group) => {
             const expanded = expandedArchiveIds.includes(group.studentId);
             const historyPayments = archiveCache[group.studentId] ?? [];
-            const primaryUnspentPayments = group.items.filter((payment) => {
-              if (!payment.subscriptionId) return false;
-              const subscription = subscriptions.find((item) => item.id === payment.subscriptionId);
-              return Boolean(subscription && subscription.status !== "cancelled" && (subscription.remaining_lessons ?? 0) > 0);
-            });
-            // Always keep the latest real payment visible, even if its pack is
-            // upcoming or its lesson balance has not yet been projected.
-            const latestNonCancelledPayment = [...group.items]
-              .filter((payment) => payment.status !== "cancelled")
-              .sort((a, b) => (b.paidAt ?? b.dueDate).localeCompare(a.paidAt ?? a.dueDate))[0];
-            if (latestNonCancelledPayment && !primaryUnspentPayments.some((payment) => payment.id === latestNonCancelledPayment.id)) {
-              primaryUnspentPayments.push(latestNonCancelledPayment);
-            }
-            const totalRemainingLessons = studentBilling[group.studentId]?.total_remaining_lessons ?? subscriptions
-              .filter((item) => item.student_id === group.studentId && item.status !== "cancelled")
-              .reduce((total, item) => total + (item.remaining_lessons ?? 0), 0);
+            const state = billingStates?.[group.studentId];
+            const balance = state?.balance ?? studentBilling[group.studentId]?.total_remaining_lessons;
             const visiblePayments = expanded
-              ? [...group.items, ...historyPayments.filter((item) => !group.items.some((latest) => latest.id === item.id))]
-              : primaryUnspentPayments.length > 0
-                ? primaryUnspentPayments
-                : [group.items.find((payment) => payment.status !== "cancelled") ?? group.items[0]].filter((payment): payment is PaymentDemo => Boolean(payment));
+              ? [...group.items, ...historyPayments.filter(p => !group.items.some(current => current.id === p.id))]
+              : group.items;
             return <div className="paymentStudentGroup" key={group.studentId}>
-              {totalRemainingLessons !== 0 && <div className="paymentStudentBalance"><b>{totalRemainingLessons < 0 ? "Борг за заняття" : "Загальний залишок занять"} · {Math.abs(totalRemainingLessons)}</b></div>}
+              {(state || balance != null) && <div className={"paymentStudentBalance billingLine" +
+                (state?.overdue || (balance ?? 0)<0 ? " urgent" : "")}>
+                {state && <b>{state.label}</b>}
+                {balance != null && <span>{balance < 0 ? "Борг за заняття" : "Оплачено наперед"} · {Math.abs(balance)} зан.</span>}
+                {state?.visit && balance === 1 && <span>Останнє оплачене заняття · {state.visit.split("-").reverse().join(".")}</span>}
+                {state && state.open_count > 1 && <span>Рахунків · {state.open_count} · {money(state.amount/100)}</span>}
+                {state?.waiting && <span>Контакт заплановано</span>}
+              </div>}
               {visiblePayments.map((payment) => {
             const student = leads.find((lead) => lead.id === payment.studentId);
             const plan = plans.find((item) => item.id === payment.planId);
             const subscription = payment.subscriptionId ? subscriptions.find((item) => item.id === payment.subscriptionId) : undefined;
-            const studentBillingSummary = studentBilling[group.studentId];
-            const studentRemainingLessons = studentBillingSummary?.total_remaining_lessons ?? 0;
-            const effectivePaymentStatus = payment.status === "overdue" && (studentRemainingLessons !== 1 || !studentBillingSummary?.next_due_date)
-              ? "pending"
-              : payment.status;
+            const effectivePaymentStatus = overdue(payment) ? "overdue" : payment.status === "overdue" ? "pending" : payment.status;
             const statusLabel = effectivePaymentStatus === "paid" ? "Сплачено" : effectivePaymentStatus === "overdue" ? "Прострочено" : effectivePaymentStatus === "refunded" ? "Повернено" : effectivePaymentStatus === "cancelled" ? "Скасовано" : "Очікується";
             const studentName = payment.studentName ?? student?.child ?? "Учень";
             const studentPhone = payment.studentPhone ?? student?.childPhone;
@@ -213,9 +218,9 @@ export function PaymentsView({
             const contactPhone = payment.contactPhone ?? student?.phone;
             return <div id={"payment-" + payment.id} className={"paymentRow " + (focusedPaymentId === payment.id ? "paymentFocused" : "")} key={payment.id}>
               <span className="paymentIdentity"><b>{studentName}</b>{studentPhone && <small>Телефон учня · {formatPhone(studentPhone)}</small>}<small><strong>Відповідальний:</strong> {contactName}{contactPhone ? " · " + formatPhone(contactPhone) : ""}</small>{payment.paidAt && <small className="paymentHistoryMeta">Оплачено: {new Date(payment.paidAt).toLocaleDateString("uk-UA")}</small>}{subscription?.status === "expired" && (subscription.remaining_lessons ?? 0) > 0 && <small className="paymentHistoryMeta">Невикористані заняття збережені</small>}</span>
-              <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); const remaining = subscription.remaining_lessons ?? (included !== null ? Math.max(0, included - subscription.used_lessons) : null); return included !== null ? <small className="paymentLessonUsage">Відвідано: {subscription.used_lessons} · Залишилось: {remaining ?? "—"} із {included}</small> : null; })()}</span>
-              <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
-              <span className="paymentDueCell"><small className="paymentMobileLabel">Наступна оплата</small>{payment.id === latestNonCancelledPayment?.id && studentRemainingLessons === 1 && studentBillingSummary?.next_due_date ? new Date(studentBillingSummary.next_due_date + "T00:00:00").toLocaleDateString("uk-UA") : payment.balanceAmount > 0 && payment.dueDate ? new Date(payment.dueDate+"T00:00:00").toLocaleDateString("uk-UA") : "—"}</span>
+              <span className="paymentPlanCell"><b>{payment.planName ?? plan?.name ?? "—"}{plan && !plan.isActive ? <em className="inactivePlanInline">Неактивний</em> : null}</b>{subscription && <small>{subscription.status === "paused" ? "Пауза" : subscription.auto_renew ? "Автопродовження увімкнено" : "Без автопродовження"}</small>}{subscription && (() => { const included = subscription.lessons_included ?? (subscription.period_days === null ? plan?.lessons ?? null : null); return included !== null ? <small className="paymentLessonUsage">Списано · {subscription.used_lessons} із {included}</small> : null; })()}</span>
+              <span className="paymentAmountCell"><b>{money(payment.adjustedAmount)}</b><small>{payment.status === "cancelled" ? <>Скасовано</> : payment.balanceAmount > 0 ? <>Залишок: {money(payment.balanceAmount)}</> : <>Внесено: {money(Math.max(0, payment.paidAmount - payment.refundedAmount))}</>}{payment.refundedAmount > 0 ? " · повернено " + money(payment.refundedAmount) : ""}{payment.creditAmount > 0 ? " · переплата " + money(payment.creditAmount) : ""}</small>{payment.creditAmount > 0 && <em className="paymentCreditHint">Переплата залишається в межах цієї оплати й не переноситься на наступний абонемент</em>}</span>
+              <span className="paymentDueCell"><small className="paymentMobileLabel">Оплатити до</small>{payment.balanceAmount > 0 && payment.status !== "cancelled" ? payment.dueDate ? payment.dueDate.split("-").reverse().join(".") : "Без дати" : "—"}</span>
               <span className={"paymentStatus " + effectivePaymentStatus}>{statusLabel}</span>
               <div className="paymentActions">
                 {payment.balanceAmount > 0 && payment.status !== "cancelled" && <button className="primary" onClick={() => onOpenPaymentAction(payment, "partial")}>Прийняти оплату</button>}

@@ -159,3 +159,10 @@ html .shell .attendanceButtons button {min-width:0;white-space:normal;min-height
   html .shell .staffActions button {flex:1 1 125px;white-space:normal!important}
   html .shell .staffActions {width:100%!important}
 }
+
+html .shell .billingLine {display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;font-size:13px;line-height:1.45;padding:9px 8px}
+html .shell .billingLine.urgent b {color:var(--danger,#bc3939)}
+html .shell .contactPanel .contactTabs {display:flex;flex-wrap:wrap;gap:6px}
+html .shell .contactEntry small {overflow-wrap:anywhere}
+html .shell .contactEntry>button {justify-self:start;white-space:normal;text-align:left}
+html .shell .groupRosterPayment .groupPaymentBadge {white-space:normal}

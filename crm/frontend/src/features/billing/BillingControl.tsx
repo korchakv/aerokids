@@ -11,9 +11,18 @@ type Row = {
   balance: number | null; due: string | null; follow: string | null; waiting: boolean; pending: number;
   invoices: {id: string; amount: number; due: string | null}[]; history: Contact[];
 };
+export type BillingState = {
+  label: string; balance: number | null; due: string | null; visit: string | null;
+  overdue: boolean; open_count: number; amount: number; waiting: boolean;
+};
+export type Check = {
+  student_id: string; name: string; reasons: string[];
+  renew_id: string | null; plan_id: string | null; payment_id: string | null;
+};
 export type Control = {
+  states?: Record<string, BillingState>; checks?: Check[];
   rows: Row[]; balances: Record<string, number>; today: string;
-  review: {lesson_id: string; name: string; starts_at: string}[];
+  review: {reason?: string; lesson_id: string; name: string; starts_at: string}[];
 };
 
 function ContactRow({ row, today, session, refresh, open }: {
@@ -40,9 +49,9 @@ function ContactRow({ row, today, session, refresh, open }: {
     <div><b>{row.label}</b>
       {row.balance != null && <small>{row.balance < 0 ? "Борг за заняття" : "Залишок занять"} · {Math.abs(row.balance)}</small>}
       {row.pending > 0 && <small>Без пакета · {row.pending}</small>}
-      {row.invoices.map(i => <small key={i.id}>{(i.amount / 100).toLocaleString("uk-UA")} грн {i.due && " · до " + i.due}</small>)}
-      {!row.invoices.length && row.due && <small>Наступне заняття · {row.due}</small>}
-      {row.follow && <small>Контакт · {row.follow}</small>}
+      {row.invoices.map(i => <small key={i.id}>{(i.amount / 100).toLocaleString("uk-UA")} грн {i.due ? " · до " + i.due.split("-").reverse().join(".") : " · без дати"}</small>)}
+      {!row.invoices.length && row.due && <small>Наступне заняття · {row.due.split("-").reverse().join(".")}</small>}
+      {row.follow && <small>Контакт · {row.follow.split("-").reverse().join(".")}</small>}
     </div>
     <div>{!row.waiting && <form onSubmit={submit}>
       <select aria-label="Результат контакту" value={outcome} onChange={e => {choose(e.target.value as keyof typeof outcomes); setDate("");}}>
@@ -59,23 +68,40 @@ function ContactRow({ row, today, session, refresh, open }: {
   </article>;
 }
 
-export function BillingControl({ data, session, refresh, open, lesson }: {
-  data: Control; session: Session; refresh: () => Promise<void>; open: (id:string) => void; lesson: (id:string) => void;
+export function BillingControl({ data, session, refresh, open, lesson, renew }: {
+  data: Control; session: Session; refresh: () => Promise<void>;
+  open: (id:string, payment?:string) => void; lesson: (id:string) => void; renew: (item:Check) => void;
 }) {
   const [filter, setFilter] = useState("today");
-  const filters = [
-    ["today","Зв’язатися"],["waiting","Заплановані"],["debt","Борг за заняття"],["pending","Без пакета"],
+  const checks = data.checks ?? [];
+  const filters: [string,string,Row[]][] = [
+    ["today","Зв’язатися",data.rows.filter(r => !r.waiting)],
+    ["waiting","Заплановані",data.rows.filter(r => r.waiting)],
+    ["debt","Борг за заняття",data.rows.filter(r => (r.balance ?? 0)<0)],
+    ["pending","Без пакета",data.rows.filter(r => r.pending>0)],
+    ["review","Потребують перевірки",[]],
   ];
-  const rows = data.rows.filter(r => filter === "pending" ? r.pending > 0 : filter === "debt" ? (r.balance ?? 0) < 0 : filter === "waiting" ? r.waiting : !r.waiting);
-  if (!data.rows.length && !data.review.length) return null;
+  const rows = filters.find(([id]) => id === filter)?.[2] ?? [];
+  const count = checks.length + data.review.length;
+  if (!data.rows.length && !count) return null;
   return <section className="panel contactPanel">
     <div className="panelHead"><h2>Контроль оплат</h2><button className="search" onClick={() => void refresh()}>Оновити</button></div>
-    <div className="contactTabs">{filters.map(([id,label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? "primary" : "search"} onClick={() => setFilter(id)}>{label}</button>)}</div>
-    {rows.map(r => <ContactRow key={r.student_id+r.task+String(r.follow)} session={session} row={r} today={data.today} refresh={refresh} open={() => open(r.student_id)}/>)}
-    {!rows.length && <p>У цьому списку немає завдань.</p>}
-    {!!data.review.length && <details><summary>Перевірити старі відмітки без списання · {data.review.length}</summary>
-      <p>Борг автоматично не нараховано. Перевірте тариф і журнал.</p>
-      {data.review.map((r,i) => <button key={i} className="search" onClick={() => lesson(r.lesson_id)}>{r.name} · {new Date(r.starts_at).toLocaleDateString("uk-UA")}</button>)}
-    </details>}
+    <div className="contactTabs">{filters.map(([id,label,items]) => <button key={id} aria-pressed={filter === id}
+      className={filter === id ? "primary" : "search"} onClick={() => setFilter(id)}>{label} · {id==="review" ? count : items.length}</button>)}</div>
+    {filter === "review" ? <>
+      {count > 0 && <p>Перевірте історію перед нарахуванням. Цей список не створює боргів.</p>}
+      {checks.map(c => <article className="contactEntry" key={c.student_id}>
+        <button className="link" onClick={() => open(c.student_id,c.payment_id ?? undefined)}>{c.name}</button>
+        <div>{c.reasons.map(reason => <small key={reason}>{reason}</small>)}</div>
+        {c.renew_id && <button className="search" onClick={() => renew(c)}>Переглянути продовження</button>}
+      </article>)}
+      {data.review.map((r,i) => <button key={i} className="search" onClick={() => lesson(r.lesson_id)}>
+        {r.name} · {new Date(r.starts_at).toLocaleDateString("uk-UA")} · {r.reason ?? "Перевірити списання"}
+      </button>)}
+      {!count && <p>Немає записів для перевірки.</p>}
+    </> : <>
+      {rows.map(r => <ContactRow key={r.student_id+r.task+String(r.follow)} session={session} row={r} today={data.today} refresh={refresh} open={() => open(r.student_id,r.invoices[0]?.id)}/>)}
+      {!rows.length && <p>У цьому списку немає завдань.</p>}
+    </>}
   </section>;
 }

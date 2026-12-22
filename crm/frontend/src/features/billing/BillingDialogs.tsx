@@ -37,6 +37,7 @@ type BillingDialogsProps = {
   onTogglePlanHistory: () => void | Promise<void>;
 
   showPaymentForm: boolean;
+  reviewing: boolean;
   paymentStudentId: EntityId;
   paymentPlanId: EntityId;
   paymentDueDate: string;
@@ -118,6 +119,7 @@ export function BillingDialogs({
   onSavePlan,
   onTogglePlanHistory,
   showPaymentForm,
+  reviewing,
   paymentStudentId,
   paymentPlanId,
   paymentDueDate,
@@ -195,9 +197,10 @@ export function BillingDialogs({
       <DialogSurface aria-label="Нове нарахування" className="groupModal" onClick={(event) => event.stopPropagation()}>
         <button type="button" className="drawerClose" aria-label="Закрити" onClick={onClosePaymentForm}><UiIcon name="x" /></button>
         <h2>Нове нарахування</h2>
+        {reviewing && <p className="formNotice">Перевірте тариф і дату. Після підтвердження буде створено один новий рахунок. Попередні оплати збережуться.</p>}
         {activeStudents.length > 0 && pricedActivePlans.length > 0 && <>
-        <label>Учень<select value={paymentStudentId} onChange={(event) => onPaymentStudentChange(event.target.value)}>{activeStudents.map((student) => <option value={student.id} key={student.id}>{student.child} · відповідальний: {student.parent}</option>)}</select></label>
-        <label>Тариф<select value={paymentPlanId} onChange={(event) => onPaymentPlanChange(event.target.value)}>{pricedActivePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)}</option>)}</select></label>
+        <label>Учень<select disabled={reviewing} value={paymentStudentId} onChange={(event) => onPaymentStudentChange(event.target.value)}>{activeStudents.map((student) => <option value={student.id} key={student.id}>{student.child} · відповідальний: {student.parent}</option>)}</select></label>
+        <label>Тариф<select disabled={reviewing} value={paymentPlanId} onChange={(event) => onPaymentPlanChange(event.target.value)}>{pricedActivePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name} · {money(plan.price)}</option>)}</select></label>
         <label>Оплатити до<input type="date" value={paymentDueDate} min={paymentMinDate} onChange={(event) => onPaymentDueDateChange(event.target.value)} /><small>За замовчуванням — дата початку абонемента.</small></label>
         <label className="toggleRow"><input type="checkbox" checked={paymentAutoRenew} onChange={(event) => onPaymentAutoRenewChange(event.target.checked)} /><span><b>Автопродовження</b><small>Пакет занять продовжується після останнього списання. Календарний тариф — за датою.</small></span></label>
         </>}

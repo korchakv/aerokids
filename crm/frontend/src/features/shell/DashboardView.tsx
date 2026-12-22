@@ -1,6 +1,6 @@
 import { UiIcon } from "../../components/UiIcon";
-import type { ApiStudentSubscription } from "../../api";
-import type { PaymentDemo, PlanDemo } from "../billing/model";
+import type { Control } from "../billing/BillingControl";
+
 import type { GroupItem } from "../groups/types";
 import { leadActionMeta, type EntityId, type Lead } from "../leads/model";
 import type { LessonItem } from "../teaching/model";
@@ -10,12 +10,11 @@ import { localDateInput } from "../../utils/date";
 type DashboardViewProps = {
   groups: GroupItem[];
   leads: Lead[];
-  plans: PlanDemo[];
+
   todayLessons: LessonItem[];
   todayTrials: Lead[];
   dashboardLeadTasks: Lead[];
-  renewalSubscriptionTasks: ApiStudentSubscription[];
-  dashboardPaymentTasks: PaymentDemo[];
+  dashboardPaymentTasks: Control["rows"];
   dashboardTaskCount: number;
   todayKey: string;
   canSeeSchedule: boolean;
@@ -25,17 +24,17 @@ type DashboardViewProps = {
   onOpenGroup: (groupId: EntityId) => void;
   onOpenLead: (leadId: EntityId) => void;
   onOpenStudent: (studentId: EntityId) => void;
-  onOpenPayment: (paymentId: EntityId) => void;
+  onOpenPayment: (studentId: EntityId, paymentId?: EntityId) => void;
 };
 
 export function DashboardView({
   groups,
   leads,
-  plans,
+
   todayLessons,
   todayTrials,
   dashboardLeadTasks,
-  renewalSubscriptionTasks,
+
   dashboardPaymentTasks,
   dashboardTaskCount,
   todayKey,
@@ -109,21 +108,14 @@ export function DashboardView({
             <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}
-        {renewalSubscriptionTasks.map((subscription) => {
-          const student = leads.find((lead) => lead.id === subscription.student_id);
-          const plan = plans.find((item) => item.id === subscription.plan_id);
-          return <button className="todayActionRow" key={"renewal-" + subscription.id} onClick={() => onOpenStudent(subscription.student_id)}>
-            <span className="todayActionType payment">Абонемент</span>
-            <span className="todayActionText"><b>{student?.child ?? "Учень"} · {subscription.remaining_lessons === 0 ? "усі заняття використано" : `залишилось ${subscription.remaining_lessons ?? "—"} занять`}</b><small>{plan?.name ?? "Абонемент"} · час продовжити</small></span>
-            <span className="todayActionArrow"><UiIcon name="forward" /></span>
-          </button>;
-        })}
-        {dashboardPaymentTasks.map((payment) => {
-          const student = leads.find((lead) => lead.id === payment.studentId);
-          const isOverdue = payment.dueDate < todayKey || payment.status === "overdue";
-          return <button className="todayActionRow" key={"payment-" + payment.id} onClick={() => onOpenPayment(payment.id)}>
-            <span className={"todayActionType payment " + (isOverdue ? "urgent" : "")}>{isOverdue ? "Борг" : "Оплата"}</span>
-            <span className="todayActionText"><b>{student?.child ?? "Учень"} · {money(payment.balanceAmount)}</b><small>{isOverdue ? "Прострочено" : "Оплатити сьогодні"} · термін {new Date(payment.dueDate + "T00:00:00").toLocaleDateString("uk-UA")}</small></span>
+        {dashboardPaymentTasks.map(row => {
+          const amount = row.invoices.reduce((sum, bill) => sum + bill.amount, 0);
+          const urgent = (row.balance ?? 0) < 0 || row.invoices.some(i => i.due && i.due < todayKey);
+          return <button className="todayActionRow" key={"billing-" + row.student_id}
+            onClick={() => onOpenPayment(row.student_id, row.invoices[0]?.id)}>
+            <span className={"todayActionType payment " + (urgent ? "urgent" : "")}>{urgent ? "Борг" : "Оплата"}</span>
+            <span className="todayActionText"><b>{row.name}{amount > 0 && " · " + money(amount / 100)}</b>
+              <small>{row.label}{row.due && " · " + row.due.split("-").reverse().join(".")}</small></span>
             <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}
