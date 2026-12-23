@@ -289,6 +289,9 @@ def lock_calendar(db, org, sid, start, sessions=()):
 
 def update_deadline(db, org, sid, pid):
     db.flush()
+    from app.core.config import settings
+    if not settings.legacy_invoice_billing:
+        return
     for pack, payment, lesson in db.execute(select(StudentSubscription, Payment, LessonSession)
             .join(Payment, Payment.subscription_id == StudentSubscription.id)
             .join(LessonDerivedBilling, LessonDerivedBilling.payment_id == Payment.id)

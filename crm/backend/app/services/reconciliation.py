@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select
+from app.core.config import settings
 from sqlalchemy.orm import Session
 
 from app.models.core import (
@@ -83,7 +84,7 @@ def _create_group_renewal(
     actor_user_id: UUID | None,
 ) -> None:
     included = subscription.lessons_included if subscription.lessons_included is not None else plan.lessons_included
-    if not subscription.auto_renew or plan.renewal_trigger != "last_lesson" or included is None or not plan.is_active:
+    if not settings.legacy_invoice_billing or not subscription.auto_renew or plan.renewal_trigger != "last_lesson" or included is None or not plan.is_active:
         return
     if hardening._subscription_used_units(db, org_id, subscription.id) < included:
         return
@@ -225,6 +226,16 @@ def allocate(db, org, lesson, mark, actor):
     if not d:
         d = _upsert_decision(db, org, lesson.id, mark.student_id, None, actor)
     d.pending_unit = False
+    from app.models.core import TrialLesson, TrialStatus
+    if not settings.legacy_invoice_billing and (
+        mark.status not in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
+        or db.scalar(select(TrialLesson.id).where(TrialLesson.organization_id == org,
+            TrialLesson.student_id == mark.student_id, TrialLesson.lesson_session_id == lesson.id,
+            TrialLesson.status.in_([TrialStatus.SCHEDULED, TrialStatus.COMPLETED]))) is not None
+    ):
+        d.consume_lesson = False
+        db.flush()
+        return
     if mark.status == AttendanceStatus.ABSENT:
         from app.models.core import LessonBooking
         booking = db.get(LessonBooking, (mark.student_id, lesson.id))
@@ -235,7 +246,7 @@ def allocate(db, org, lesson, mark, actor):
     eligible = hardening._eligible_subscription(db, org, mark.student_id,
         hardening.group_lesson_date(db, org, lesson), lesson.group_id, lesson.id)
     if not eligible:
-        d.pending_unit = mark.status == AttendanceStatus.PRESENT or (
+        d.pending_unit = mark.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE) or (
             mark.status == AttendanceStatus.ABSENT and d.consume_lesson is True)
         db.flush()
         return
@@ -258,6 +269,8 @@ def reverse_unit(db, org, lesson, mark, actor):
     parent = crm.scoped_get(db, StudentSubscription, org, usage.subscription_id)
     db.delete(usage)
     db.flush()
+    if not settings.legacy_invoice_billing:
+        return
     link = db.scalar(select(LessonDerivedBilling).where(LessonDerivedBilling.organization_id == org,
         LessonDerivedBilling.parent_subscription_id == parent.id))
     if not link:
@@ -342,7 +355,7 @@ def save_group_attendance(
     changes = []
     result: list[Attendance] = []
     for mark in items:
-        if mark.status == AttendanceStatus.LATE:
+        if settings.legacy_invoice_billing and mark.status == AttendanceStatus.LATE:
             previous = db.scalar(select(Attendance).where(
                 Attendance.organization_id == org_id,
                 Attendance.session_id == session.id,
@@ -355,7 +368,7 @@ def save_group_attendance(
             Attendance.session_id == session.id,
             Attendance.student_id == mark.student_id,
         ))
-        explicit = mark.consume_lesson if mark.status == AttendanceStatus.ABSENT else None
+        explicit = mark.consume_lesson if settings.legacy_invoice_billing and mark.status == AttendanceStatus.ABSENT else None
         old = previous_decisions.get(mark.student_id)
         if row and mark.status == row.status == AttendanceStatus.ABSENT and explicit is None:
             explicit = old
@@ -433,7 +446,7 @@ def _reopen_individual_no_commit(db: Session, org_id: UUID, session: IndividualL
         IndividualDerivedBilling.organization_id == org_id,
         IndividualDerivedBilling.session_id == session.id,
     )))
-    for link in links:
+    for link in links if settings.legacy_invoice_billing else []:
         payment = crm.scoped_get(db, Payment, org_id, link.payment_id)
         transactions = list(db.scalars(select(PaymentTransaction).where(
             PaymentTransaction.organization_id == org_id,
@@ -465,7 +478,7 @@ def _renew_individual(
     actor_user_id: UUID | None,
 ) -> None:
     included = subscription.lessons_included if subscription.lessons_included is not None else plan.lessons_included
-    if not subscription.auto_renew or plan.renewal_trigger != "last_lesson" or included is None or not plan.is_active:
+    if not settings.legacy_invoice_billing or not subscription.auto_renew or plan.renewal_trigger != "last_lesson" or included is None or not plan.is_active:
         return
     if hardening._subscription_used_units(db, org_id, subscription.id) < included:
         return
@@ -552,7 +565,7 @@ def save_individual_attendance(
     actor_user_id: UUID | None,
     role=None, override_reason=None, consume_lesson=None,
 ) -> IndividualAttendance:
-    if status == AttendanceStatus.LATE:
+    if settings.legacy_invoice_billing and status == AttendanceStatus.LATE:
         raise HTTPException(status_code=422, detail="Статус «Запізнення» більше не використовується")
     session = db.scalar(select(IndividualLessonSession).where(
         IndividualLessonSession.organization_id == org_id,
@@ -575,6 +588,8 @@ def save_individual_attendance(
         IndividualAttendance.organization_id == org_id,
         IndividualAttendance.session_id == session.id,
     ))
+    if not settings.legacy_invoice_billing:
+        consume_lesson = None
     if session.status == "completed":
         if mark and mark.status == status.value and consume_lesson is None:
             mark.note = note
@@ -600,7 +615,7 @@ def save_individual_attendance(
 
     lesson_date = hardening._local_date(db, org_id, session.starts_at)
     eligible = hardening._eligible_subscription(db, org_id, session.student_id, lesson_date, None)
-    mark.pending_unit = eligible is None and (status == AttendanceStatus.PRESENT or
+    mark.pending_unit = eligible is None and (status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE) or
         (status == AttendanceStatus.ABSENT and consume_lesson is True))
     if eligible is not None:
         subscription, plan = eligible

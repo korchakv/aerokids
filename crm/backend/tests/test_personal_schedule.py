@@ -25,7 +25,7 @@ def roster(s, visit):
     return {r["student_id"] for r in s.get(f"/groups/{visit['group']}/roster?lesson_id={visit['id']}")}
 
 
-def test_two_groups_one_balance_and_one_renewal(client):
+def test_two_groups_one_balance_and_no_renewal(client):
     s = setup_calendar(client, 2)
     assert s.options()["suggestions"]
     assert s.change(s.slots[:2]).status_code == 204
@@ -34,12 +34,11 @@ def test_two_groups_one_balance_and_one_renewal(client):
     s.pay(s.charge())
     s.mark(a["id"])
     assert s.balance() == 1
-    assert s.get()["rows"][0]["due"] == b["start"][:10]
+    assert s.get()["rows"] == []
     s.mark(b["id"])
     s.mark(b["id"])
     assert s.balance() == 0
-    assert len(s.get("/payments")) == 2
-    assert next(p for p in s.get("/payments") if p["status"]=="pending")["due_date"] == d["start"][:10]
+    assert len(s.get("/payments")) == 1
 
 
 def test_move_only_once_preserves_following_week(client):
@@ -83,14 +82,14 @@ def test_effective_date_and_capacity(client):
     assert s.sid in roster(s,b)
 
 
-def test_student_registry_uses_only_booked_dates(client):
+def test_booking_cannot_change_balance_or_create_deadlines(client):
     s = setup_calendar(client, 1)
     assert s.change([s.slots[2]]).status_code == 204
     s.pay(s.charge())
     a, b, c, d = s.visits()[:4]
     def check_due(visit):
-        assert s.get("/workspace/students/page")["items"][0]["billing"]["next_due_date"] == visit["start"][:10]
-        assert s.get()["rows"][0]["due"] == visit["start"][:10]
+        assert s.get("/workspace/students/page")["items"][0]["billing"]["next_due_date"] is None
+        assert s.balance() == 1
     check_due(c)
     assert s.reserve(d["id"], c["id"]).status_code == 204
     check_due(d)

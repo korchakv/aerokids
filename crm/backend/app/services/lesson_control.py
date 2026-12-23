@@ -1,4 +1,5 @@
 """Keep monetary settlement separate from the number of billable visits."""
+from app.core.config import settings
 from collections import defaultdict
 from sqlalchemy import select, func, case
 from app.models.hardening import IndividualSubscriptionUsage, IndividualLessonSession, IndividualAttendance
@@ -35,10 +36,16 @@ def balances(db, org, ids, *, pending=None):
     totals = defaultdict(int)
     for sid, count in pending.items():
         totals[sid] -= count
+    for pack, credited, used in pack_summary(db, org, ids):
+        totals[pack.student_id] += credited - used
+    return dict(totals)
+
+
+def pack_summary(db, org, ids):
     packs = list(db.scalars(select(StudentSubscription).where(
         StudentSubscription.organization_id == org, StudentSubscription.student_id.in_(ids),
         StudentSubscription.status != SubscriptionStatus.CANCELLED,
-        StudentSubscription.lessons_included > 0)))
+        StudentSubscription.lessons_included > 0).order_by(StudentSubscription.created_at, StudentSubscription.id)))
     amounts = defaultdict(int)
     receipts = defaultdict(int)
     transactions = select(
@@ -64,8 +71,7 @@ def balances(db, org, ids, *, pending=None):
                 .where(model.organization_id == org, model.student_id.in_(ids)).group_by(model.subscription_id)):
             used[pid] += count
     for pack in packs:
-        totals[pack.student_id] += paid_units(pack.lessons_included, receipts[pack.id], amounts[pack.id]) - used[pack.id]
-    return dict(totals)
+        yield pack, paid_units(pack.lessons_included, receipts[pack.id], amounts[pack.id]), used[pack.id]
 
 
 def attach_pending(db, org, pack, actor):
@@ -77,6 +83,12 @@ def attach_pending(db, org, pack, actor):
         return
     db.scalar(select(Student.id).where(Student.id == pack.student_id, Student.organization_id == org).with_for_update())
     plan = effective_plan(db, org, pack, crm.scoped_get(db, SubscriptionPlan, org, pack.plan_id))
+    if not settings.legacy_invoice_billing:
+        remaining = next((n - used for sub, n, used in pack_summary(db, org, [pack.student_id])
+                          if sub.id == pack.id), 0)
+        if remaining > 0:
+            allocate_debt(db, org, pack, remaining, actor)
+        return
     if plan.usage_mode == "period":
         return
     if not plan.allow_debt:
@@ -129,6 +141,9 @@ def attach_pending(db, org, pack, actor):
 
 
 def control(db, org):
+    if not settings.legacy_invoice_billing:
+        from app.services.visit_billing import overview
+        return overview(db, org)
     from datetime import datetime, timezone
     from app.models.core import BillingContact, StudentStatus, AttendanceStatus
     today = hardening.organization_today(db, org)
@@ -303,3 +318,32 @@ def control(db, org):
             dict(name=f"{a} {b or ''}", starts_at=t, lesson_id=i, reason=reason)
             for records, reason in [(review, "Відвідування без списання"), (unmatched, "Списання без відмітки")]
             for a, b, t, i in records])
+
+
+def allocate_debt(db, org, pack, remaining, actor):
+    """Cover recorded visits once, oldest first across both journals."""
+    sid = pack.student_id
+    pending = []
+    for decision, lesson, mark in db.execute(select(AttendanceDecision, LessonSession, Attendance)
+            .join(LessonSession, LessonSession.id == AttendanceDecision.session_id)
+            .join(Attendance, (Attendance.session_id == LessonSession.id) & (Attendance.student_id == sid))
+            .where(AttendanceDecision.organization_id == org, AttendanceDecision.student_id == sid,
+                   AttendanceDecision.pending_unit.is_(True), LessonSession.status == LessonStatus.COMPLETED,
+                   LessonSession.organization_id == org, Attendance.organization_id == org)):
+        pending.append((lesson.starts_at, lesson.id, decision, mark))
+    for entry, lesson in db.execute(select(IndividualAttendance, IndividualLessonSession)
+            .join(IndividualLessonSession, IndividualLessonSession.id == IndividualAttendance.session_id)
+            .where(IndividualAttendance.organization_id == org, IndividualAttendance.student_id == sid,
+                   IndividualAttendance.pending_unit.is_(True), IndividualLessonSession.organization_id == org,
+                   IndividualLessonSession.status == "completed")):
+        pending.append((lesson.starts_at, lesson.id, entry, None))
+    for _, lesson_id, row, mark in sorted(pending, key=lambda item: item[:2])[:remaining]:
+        row.pending_unit = False
+        fields = dict(organization_id=org, subscription_id=pack.id, student_id=sid, session_id=lesson_id, units=1)
+        if mark is None:
+            db.add(IndividualSubscriptionUsage(**fields, source_status=row.status))
+        else:
+            db.add(SubscriptionUsage(**fields, attendance_id=mark.id, source_status=mark.status.value))
+        crm.record_audit(db, org, "student", sid, "attendance.debt_allocated",
+                         {"session_id": str(lesson_id), "subscription_id": str(pack.id)}, actor)
+    db.flush()

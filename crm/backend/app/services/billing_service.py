@@ -482,6 +482,10 @@ def run_billing_renewals(
     through_date: date | None = None,
     actor_user_id: UUID | None = None,
 ) -> dict:
+    from app.core.config import settings
+    if not settings.legacy_invoice_billing:
+        from app.services.billing_hardening import run_renewals
+        return run_renewals(db, org_id, through_date, actor_user_id)
     organization = require_organization(db, org_id)
     today = date.today()
     horizon = through_date or (today + timedelta(days=7))
@@ -1193,6 +1197,7 @@ def add_payment_receipt(
     paid_at: datetime | None = None,
     note: str | None = None,
     actor_user_id: UUID | None = None,
+    *, receipt_id: UUID | None = None,
 ) -> Payment:
     payment = _lock_payment(db, org_id, payment_id)
     if payment.status in {PaymentStatus.CANCELLED, PaymentStatus.REFUNDED}:
@@ -1214,6 +1219,8 @@ def add_payment_receipt(
         occurred_at=occurred_at,
         actor_user_id=actor_user_id,
     )
+    if receipt_id is not None:
+        transaction.id = receipt_id
     db.add(transaction)
     db.flush()
     finance = _sync_payment_state(db, org_id, payment)

@@ -3809,7 +3809,7 @@ html[data-theme="light"] .noShowCard .inlineEditLink{color:#922b39}
     min-height: 44px;
   }
 
-  .attendanceButtons button:last-child {
+  .attendanceButtons button:nth-child(3):last-child {
     grid-column: 1 / -1;
   }
 

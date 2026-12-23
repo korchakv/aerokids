@@ -8,9 +8,8 @@ export type ContactChoice = { id: string; name: string; phone: string; primary: 
 export const studentColumns = {
   group: "Група й розклад",
   contact: "Контакт",
-  subscription: "Абонемент",
-  payment: "Оплата",
-  due: "Наступна оплата",
+  subscription: "Заняття",
+  payment: "Остання оплата",
 } as const;
 
 export type ColumnKey = keyof typeof studentColumns;
@@ -40,7 +39,7 @@ export function ColumnPicker({ columns, onChange, showBilling }: {
   };
   return <details className="entryTools">
     <summary>Колонки списку</summary>
-    {columns.map(({ id, shown }, index) => (!showBilling && (id === "payment" || id === "due")) ? null :
+    {columns.map(({ id, shown }, index) => (!showBilling && (id === "payment" || id === "subscription")) ? null :
       <div className="registryColumnSetting" key={id}>
         <label><input type="checkbox" checked={shown} onChange={e => onChange(columns.map(column =>
           column.id === id ? { ...column, shown: e.target.checked } : column))} /> {studentColumns[id]}</label>

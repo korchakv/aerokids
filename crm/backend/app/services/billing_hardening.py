@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from app.core.config import settings
 from sqlalchemy.orm import Session
 
 from app.models.core import (
@@ -134,6 +135,11 @@ def run_renewals(
 ) -> dict:
     organization = crm.require_organization(db, org_id)
     today = hardening.organization_today(db, org_id)
+    if not settings.legacy_invoice_billing:
+        resumed = _resume_due_pauses(db, org_id, today, actor_user_id)
+        db.commit()
+        return dict(resumed_subscriptions=resumed, created_subscriptions=0,
+                    skipped_stale_subscriptions=0, created_payment_ids=[])
     horizon = through_date or (today + timedelta(days=7))
     if horizon < today:
         raise HTTPException(status_code=422, detail="Дата перевірки не може бути в минулому")
@@ -308,6 +314,8 @@ def run_renewals(
 
 
 def reminder_queue(db: Session, org_id: UUID) -> list[dict]:
+    if not settings.legacy_invoice_billing:
+        return []
     today = hardening.organization_today(db, org_id)
     payments = list(db.scalars(select(Payment).where(
         Payment.organization_id == org_id,

@@ -134,3 +134,17 @@ def billing_contact(data: ContactResult, access: OrgAccess = Depends(_require_fi
         {"task": data.task, "outcome": data.outcome, "follow_on": follow.isoformat()}, access.user_id)
     db.commit()
     return {"ok": True}
+
+
+from app.services.visit_billing import TopUp, top_up
+
+
+@router.post("/billing/top-ups")
+def record_top_up(data: TopUp, access: OrgAccess = Depends(_require_finance), db: Session = Depends(get_db)):
+    return top_up(db, access.organization_id, data, access.user_id)
+
+
+@router.get("/billing/visits/{student_id}")
+def visit_history(student_id: UUID, access: OrgAccess = Depends(_require_finance_view), db: Session = Depends(get_db)):
+    from app.services.visit_billing import history
+    return history(db, access.organization_id, student_id)

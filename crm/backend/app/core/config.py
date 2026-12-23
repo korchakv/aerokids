@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    legacy_invoice_billing: bool = False
     app_name: str = "School CRM API"
     environment: str = "development"
     database_url: str = "sqlite:///./schoolcrm.db"

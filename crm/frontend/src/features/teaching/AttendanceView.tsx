@@ -1,3 +1,4 @@
+import { Balance } from "../billing/BillingControl";
 import { UiIcon } from "../../components/UiIcon";
 import type { ApiStudentAttendanceHistoryItem } from "../../api";
 import type { EntityId, Lead } from "../leads/model";
@@ -63,8 +64,6 @@ type AttendanceViewProps = {
   onAttendanceNoteChange: (studentId: EntityId, value: string) => void;
   balances: Record<string,number>;
   originalUnits: Record<string,Record<string,boolean>>;
-  consumption: Record<string,Record<string,boolean>>;
-  onConsume: (id: string, checked: boolean) => void;
   onSaveAttendance: () => void;
 };
 
@@ -115,7 +114,7 @@ export function AttendanceView({
   onSaveLessonDetails,
   onMarkAttendance,
   onAttendanceNoteChange,
-  onSaveAttendance, balances, originalUnits, consumption, onConsume,
+  onSaveAttendance, balances, originalUnits,
 }: AttendanceViewProps) {
   return <section className="attendanceLayout" data-testid="attendance-workspace">
     <article className="panel lessonListPanel">
@@ -222,22 +221,22 @@ export function AttendanceView({
             {lessonStudents.map((student) => {
               const value = attendance[selectedLesson.id]?.[student.id];
               const balance = balances[student.id] ?? 0;
-              const debit = value === "present" || (student.bookingKind !== "moved" && value === "absent" && consumption[selectedLesson.id]?.[student.id]);
+              const debit = value === "present" || value === "late";
               const projected = balance + Number(!!originalUnits[selectedLesson.id]?.[student.id]) - Number(!!debit);
               return <div id={"attendance-student-" + student.id} className={"attendanceRow " + (!value ? "unmarked " : "") + (focusedAttendanceStudentId === student.id ? "focusedStudent" : "")} key={student.id}>
-                <span className="studentIdentity"><i>{student.child[0]}</i><b>{student.child}{student.bookingKind && <small>{student.bookingKind === "moved" ? "Перенесено · списання за присутність" : "Разовий запис"}</small>}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small>{value && <small>Прогноз · {student.id in balances ? balance + " → " + projected : debit ? "−1 заняття" : "без списання"}</small>}</b>{!value && <em className="unmarkedBadge">Не відмічено</em>}</span>
+                <span className="studentIdentity"><i>{student.child[0]}</i><b>{student.child}{student.bookingKind && <small>{student.bookingKind === "moved" ? "Перенесено · списання за присутність" : "Разовий запис"}</small>}<small>{student.age} років{student.parent ? " · " + student.parent : ""}</small>{student.id in balances && <Balance value={balance}/>}{value && projected !== balance && <small>{student.id in balances ? "Після збереження · " + projected : "−1 заняття"}</small>}</b>{!value && <em className="unmarkedBadge">Не відмічено</em>}</span>
                 <div className="attendanceButtons">
                   <button className={value === "present" ? "active present" : ""} onClick={() => onMarkAttendance(student.id, "present")}>Присутній</button>
+                  <button className={value === "late" ? "active present" : ""} onClick={() => onMarkAttendance(student.id, "late")}>Запізнився</button>
                   <button className={value === "absent" ? "active absent" : ""} onClick={() => onMarkAttendance(student.id, "absent")}>Відсутній</button>
                   <button className={value === "excused" ? "active excused" : ""} onClick={() => onMarkAttendance(student.id, "excused")}>Поважна причина</button>
                 </div>
-                {student.bookingKind !== "moved" && value === "absent" && <label><input type="checkbox" checked={!!consumption[selectedLesson.id]?.[student.id]} onChange={e=>onConsume(student.id,e.target.checked)}/> Списати заняття</label>}
                 {(value === "absent" || value === "excused") && <input className="attendanceReasonInput" value={attendanceNotes[selectedLesson.id]?.[student.id] ?? ""} onChange={(event) => onAttendanceNoteChange(student.id, event.target.value)} maxLength={300} placeholder={value === "excused" ? "Причина / коментар (за потреби)" : "Причина відсутності (за потреби)"} />}
               </div>;
             })}
             {!attendanceLoading && lessonStudents.length === 0 && <div className="emptyState">На це заняття учнів за розкладом немає.</div>}
           </div>
-          </fieldset><small>Прогноз за позначками. Остаточне списання визначає тариф.</small><div className="attendanceFooter">
+          </fieldset><small>За присутність або запізнення списується одне заняття.</small><div className="attendanceFooter">
             <span>{attendanceLoading ? "Завантажуємо…" : <>Позначено: <b>{Object.keys(attendance[selectedLesson.id] ?? {}).length}/{lessonStudents.length}</b>{lessonStudents.length > Object.keys(attendance[selectedLesson.id] ?? {}).length && <small> · ще {lessonStudents.length - Object.keys(attendance[selectedLesson.id] ?? {}).length}</small>}</>}</span>
             <div className="attendanceFooterActions">
               {selectedLesson.status === "completed" && <button className="search" onClick={onCancelLessonEdit}>Скасувати</button>}

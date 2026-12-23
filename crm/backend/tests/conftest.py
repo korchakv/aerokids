@@ -22,3 +22,10 @@ def clean_db():
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+@pytest.fixture
+def legacy_invoices(monkeypatch):
+    """Exercise the opt-in invoice policy separately from the visit-based default."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "legacy_invoice_billing", True)

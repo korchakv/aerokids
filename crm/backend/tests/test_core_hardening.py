@@ -328,7 +328,7 @@ def test_currently_enrolled_student_is_excluded_from_group_candidates(client):
     assert all(item["student_id"] != student["id"] for item in workspace_leads.json())
 
 
-def test_absent_choice_is_persisted_across_finalize_and_correction(client):
+def test_absent_choice_is_persisted_across_finalize_and_correction(client, legacy_invoices):
     org = create_org(client, "Attendance School", "attendance-hardening")
     group = create_group(client, org, "Attendance Group")
     student = create_student(client, org, "Choice Child")
@@ -372,7 +372,7 @@ def test_absent_choice_is_persisted_across_finalize_and_correction(client):
         assert len(usage) == 1
 
 
-def test_individual_student_can_consume_and_safely_reverse_auto_renewal(client):
+def test_individual_student_can_consume_and_safely_reverse_auto_renewal(client, legacy_invoices):
     org = create_org(client, "Individual School", "individual-hardening")
     student = create_student(client, org, "Solo Child")
     activated = client.post(f"/students/{student['id']}/enroll-without-group", headers=headers(org))
@@ -467,7 +467,7 @@ def test_scheduled_renewals_skip_last_lesson_tariffs(client):
 
 
 
-def test_scheduled_renewal_does_not_transfer_subscription_overpayment(client):
+def test_scheduled_renewal_does_not_transfer_subscription_overpayment(client, legacy_invoices):
     org = create_org(client, "No Credit Carry School", "no-credit-carry")
     group = create_group(client, org, "No Credit Group")
     student = create_student(client, org, "No Credit Student")
@@ -510,7 +510,7 @@ def test_scheduled_renewal_does_not_transfer_subscription_overpayment(client):
         assert payment.amount_minor == 200000
 
 
-def test_billing_job_renewal_does_not_transfer_subscription_overpayment(client):
+def test_billing_job_renewal_does_not_transfer_subscription_overpayment(client, legacy_invoices):
     org = create_org(client, "No Credit Job School", "no-credit-job")
     group = create_group(client, org, "No Credit Job Group")
     student = create_student(client, org, "No Credit Job Student")

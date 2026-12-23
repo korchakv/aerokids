@@ -13,8 +13,6 @@ type ReportsViewProps = {
   attendanceRate: number;
   attendanceTotal: number;
   paidAmount: string;
-  pendingAmount: string;
-  overdueAmount: string;
   funnel: FunnelItem[];
   funnelMax: number;
   attendance: {
@@ -39,8 +37,6 @@ export function ReportsView({
   attendanceRate,
   attendanceTotal,
   paidAmount,
-  pendingAmount,
-  overdueAmount,
   funnel,
   funnelMax,
   attendance,
@@ -54,7 +50,7 @@ export function ReportsView({
       <article><span>Конверсія в учні</span><strong>{conversionPercent}%</strong><small>{activeStudentCount} з {leadCount} записів</small></article>
       <article><span>Заповненість груп</span><strong>{occupancyPercent}%</strong><small>{occupiedSeats} з {totalCapacity} місць</small></article>
       <article><span>Відвідуваність</span><strong>{attendanceRate}%</strong><small>{attendanceTotal} відміток</small></article>
-      <article><span>Сплачено</span><strong>{paidAmount}</strong><small>зафіксовані платежі</small></article>
+      <article><span>Отримано</span><strong>{paidAmount}</strong><small>зафіксовані платежі</small></article>
     </section>
 
     <section className="reportsGrid">
@@ -81,9 +77,7 @@ export function ReportsView({
       <article className="panel">
         <div className="panelHead"><div><h2>Оплати</h2></div></div>
         <div className="financeRows">
-          <span><i>Сплачено</i><b>{paidAmount}</b></span>
-          <span><i>Очікується</i><b>{pendingAmount}</b></span>
-          <span><i>Прострочено</i><b>{overdueAmount}</b></span>
+          <span><i>Отримано</i><b>{paidAmount}</b></span>
         </div>
       </article>
 

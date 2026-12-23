@@ -792,6 +792,7 @@ def paginate_student_overview(
             }
 
         from app.services.lesson_control import paid_units
+        from app.core.config import settings
         upcoming_dates = None
         pending_visits = {sid: count for _, _, sid, count in billing_rows}
         for item in items:
@@ -871,7 +872,7 @@ def paginate_student_overview(
             # The due date is the next scheduled lesson, not the subscription's
             # calendar end date or an arbitrary invoice deadline.
             next_due_date = None
-            if total_remaining_lessons == 1:
+            if settings.legacy_invoice_billing and total_remaining_lessons == 1:
                 if upcoming_dates is None:
                     from app.services.personal_schedule import next_dates
                     upcoming_dates = next_dates(db, org_id, student_ids, today, upcoming=True, include_legacy=True)

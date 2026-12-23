@@ -1,3 +1,4 @@
+import { tariffTitle } from "../billing/BillingControl";
 import { UiIcon } from "../../components/UiIcon";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, apiPut, apiDelete, type Session } from "../../api";
@@ -85,7 +86,7 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
     picks.every(s => s.free) && new Set(picks.map(s => s.weekday)).size === frequency));
   const tariff = <label>Тариф для всіх груп<select value={plan} onChange={e => setPlan(e.target.value)}>
     <option value="">Оберіть тариф</option>
-    {data?.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.count} зан.</option>)}
+    {data?.plans.map(p => <option key={p.id} value={p.id}>{tariffTitle(p.name)}</option>)}
   </select></label>;
   return <section className="personalSchedule" data-testid="personal-schedule">
     <div className="psHeading"><h3>{enrolling ? "Графік занять" : "Графік учня"}</h3>
@@ -101,12 +102,12 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
           {data.mode === "flexible" ? <b>Гнучкий графік · {frequency} на тиждень</b> :
             picks.length ? picks.map(s => <div key={s.id}><b>{when(s)}</b> · {s.name}</div>) : <span>Постійних годин немає</span>}
           {data.history.filter(h=>h.day>data.today).map(h=><small key={h.day}>З {dayLabel(h.day)} · {h.mode==="flexible"?"Гнучкий графік":h.slots.map(when).join(", ")}</small>)}
-          {data.plan_id && <small>{data.plans.find(p=>p.id===data.plan_id)?.name}</small>}
+          {data.plan_id && <small>{tariffTitle(data.plans.find(p=>p.id===data.plan_id)?.name ?? "")}</small>}
         </div>
         <div className="psActions">
           <button type="button" className="search" onClick={()=>{ setTab("edit"); announce(""); }}>Змінити постійний графік</button>
           <button type="button" className="primary" onClick={()=>{ setTab("book"); setSource(""); announce(""); }}>Разовий запис</button>
-          {charge && data.plan_id && (data.mode !== "flexible" || upcoming.length > 0) && <button type="button" className="link" onClick={()=>charge(data.plan_id!)}>Створити нарахування</button>}
+          {charge && data.plan_id && <button type="button" className="link" onClick={()=>charge(data.plan_id!)}>Поповнити</button>}
         </div>
         <b>Найближчі заняття</b>
         {!upcoming.length && <small>{data.mode === "flexible" ? "Спочатку запишіть учня на конкретне заняття." : "Запланованих занять немає"}</small>}
@@ -148,7 +149,7 @@ export function PersonalSchedule({ session, studentId, enrolling, saved, charge 
           {picks.length===2 && picks[0].level!==picks[1].level && <small>Групи на різних етапах програми. Перевірте сумісність.</small>}
           {picks.length===2 && picks[0].weekday===picks[1].weekday && <small>Виберіть різні дні.</small>}
         </>}
-        <small>{enrolling ? "Після зарахування оформіть нарахування окремо." : "З вибраної дати цей графік замінить попередній."}</small>
+        <small>{enrolling ? "Поповнити баланс можна після зарахування." : "З вибраної дати цей графік замінить попередній."}</small>
         <button className="primary" type="button" disabled={!canSave} onClick={()=>void perform(()=>apiPut(root+"/personal-schedule",{
           effective_on:date||data.today,mode:flexible?"flexible":"weekly",frequency,plan_id:plan,schedule_ids:flexible?[]:selected
         },session),"Графік збережено")}>{enrolling?"Зарахувати за графіком":"Зберегти графік"}</button>

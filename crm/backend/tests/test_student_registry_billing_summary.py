@@ -280,7 +280,7 @@ def test_student_registry_sums_unused_lessons_from_expired_and_new_paid_packs(cl
     assert row["billing"]["total_remaining_lessons"] == 10
 
 
-def test_student_registry_sets_payment_date_to_next_lesson_when_one_remains(client):
+def test_student_registry_has_no_payment_deadline_when_one_remains(client):
     organization = client.post("/organizations", json={
         "name": "Next Lesson Payment School",
         "slug": "next-lesson-payment-school",
@@ -355,4 +355,4 @@ def test_student_registry_sets_payment_date_to_next_lesson_when_one_remains(clie
     assert page.status_code == 200, page.text
     row = next(item for item in page.json()["items"] if item["student_id"] == student_id)
     assert row["billing"]["total_remaining_lessons"] == 1
-    assert row["billing"]["next_due_date"] == next_lesson_date.isoformat()
+    assert row["billing"]["next_due_date"] is None
