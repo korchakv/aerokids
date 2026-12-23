@@ -569,7 +569,7 @@ function scrollScenes(force=false){
  const gap=Y+H-top;
  const v=still||top>docHeight-145?1:smooth((gap-delay*H*.64)/Math.min(180,H*.19));
  if(force||v!==o.last){
-   node.style.setProperty('--shown',(.12+.88*v).toFixed(3));node.style.setProperty('--rise',((1-v)*depth).toFixed(1)+'px');
+   node.style.setProperty('--rise',((1-v)*depth).toFixed(1)+'px');
    node.style.setProperty('--lineage',v.toFixed(3));node.style.setProperty('--roll',((1-v)*90)+'deg');
    node.style.setProperty('--stroke',(1-v).toFixed(3));o.last=v;
  }

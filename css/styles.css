@@ -415,8 +415,9 @@ footer .wrap div[style],footer .team-login{grid-column:1/-1;margin:0!important;b
 .sticky-signup{background:#17f2ed}
 }
 @media(prefers-reduced-motion:no-preference){
- .enter{opacity:var(--shown,1);translate:0 var(--rise,0px)}
- .enter:focus-within{opacity:1;translate:none}
+ /* Keep text at full contrast throughout the scroll animation. */
+ .enter{translate:0 var(--rise,0px)}
+ .enter:focus-within{translate:none}
  .enter.eyebrow:before,.enter h2:before,h2.enter:before,.box.enter:before{transform-origin:left;transform:scaleX(var(--lineage,1))}
  .tech .enter:before{scale:var(--lineage,1);transform:rotate(var(--roll,0deg))}
  .checklist li:after{transform:rotate(-45deg) scale(var(--lineage,1));transform-origin:bottom left}
