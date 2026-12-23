@@ -110,7 +110,7 @@ def test_group_detail_query_count_does_not_scale_with_member_payments(client):
     # beyond this threshold. The batched projection stays bounded.
     assert len(statements) <= 15, "\n".join(statements)
 
-def test_group_detail_uses_next_lesson_as_due_date_when_one_lesson_remains(client):
+def test_group_detail_has_no_payment_deadline_when_one_lesson_remains(client):
     headers = _organization(client)
     student = client.post("/students", headers=headers, json={"first_name": "Due Date Student"}).json()
     assert client.patch(
@@ -160,5 +160,5 @@ def test_group_detail_uses_next_lesson_as_due_date_when_one_lesson_remains(clien
     assert detail.status_code == 200, detail.text
     member = next(item for item in detail.json()["members"] if item["student_id"] == student["id"])
     assert member["billing"]["lessons_remaining"] == 1
-    assert member["billing"]["next_due_date"] == next_lesson_date.isoformat()
+    assert member["billing"]["next_due_date"] is None
 

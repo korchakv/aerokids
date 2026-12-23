@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from app.core.config import settings
 from sqlalchemy.orm import Session
 
 from app.models.core import Payment, PaymentStatus, StudentSubscription, SubscriptionPlan, SubscriptionStatus
@@ -83,6 +84,12 @@ def effective_plan(db: Session, org_id: UUID, subscription: StudentSubscription,
 
 
 def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_date, group_id: UUID | None, session_id=None):
+    if not settings.legacy_invoice_billing:
+        from app.services.lesson_control import pack_summary
+        for pack, paid, used in pack_summary(db, org_id, [student_id]):
+            if paid > used and pack.status in (SubscriptionStatus.ACTIVE, SubscriptionStatus.EXPIRED):
+                return pack, effective_plan(db, org_id, pack)
+        return None
     from app.services.personal_schedule import tariff_for
     shared = tariff_for(db, org_id, student_id, lesson_date, session_id) if group_id else None
     # A paid first visit can be moved before the pack's original start.
@@ -130,6 +137,8 @@ def eligible_subscription(db: Session, org_id: UUID, student_id: UUID, lesson_da
 def should_consume(plan, status, explicit: bool | None) -> bool:
     from app.models.core import AttendanceStatus
 
+    if not settings.legacy_invoice_billing:
+        return status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
     if status == AttendanceStatus.EXCUSED:
         return False
     if plan.usage_mode == "period":

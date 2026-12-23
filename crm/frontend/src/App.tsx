@@ -1,5 +1,5 @@
 import { PersonalSchedule } from "./features/students/PersonalSchedule";
-import { BillingControl, type Control } from "./features/billing/BillingControl";
+import { type Control, type VisitEvent } from "./features/billing/BillingControl";
 import { SESSION_EXPIRED_EVENT, SESSION_REFRESHED_EVENT, STORAGE_KEY, sessionExpiresAt, ensureSession, logoutSession, sameSession } from "./api/client";
 import type { PotentialGroupProposal } from "./features/groups/potentialGroups";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -40,12 +40,12 @@ import { ReportsView } from "./features/reports/ReportsView";
 import { LessonsView } from "./features/learning/LessonsView";
 import { StudentDrawer, StudentsView, type StudentFilter, type StudentLifecycleLabel } from "./features/students/StudentsView";
 import type { ContactChoice, QuickField } from "./features/students/StudentRegistryTools";
-import { applyOperations, paymentPageItemToDemo, paymentReadToDemo } from "./features/operations/adapters";
+import { applyOperations, paymentReadToDemo } from "./features/operations/adapters";
 import { applyWorkspace, crmStatusLabel, crmStatusValue, workspaceGroupToGroupItem, workspaceStudentLifecycle, workspaceStudentToLead } from "./features/workspace/adapters";
 import { cleanSpaces, emailError, formatUaPhone, fullNameError, normalizeUaPhone, normalizedSearch, personNameError, searchMatches, uaPhoneError } from "./utils/contact";
-import { addLocalDays, dateValue, dayOffsetForDate, defaultPaymentDueDate, lessonWeekdayLabel, localDateInput, startOfLocalWeek, toLocalDateTimeInput, weekdayLong } from "./utils/date";
+import { addLocalDays, dateValue, dayOffsetForDate, lessonWeekdayLabel, localDateInput, startOfLocalWeek, toLocalDateTimeInput, weekdayLong } from "./utils/date";
 import { AvailabilityWindowEditor, DateTimeEditor, DAY_NAMES, DurationSelect, ScheduleSlotEditor, TimeSelect, type AvailabilitySlot, type AvailabilityWindowDraft, type DraftScheduleSlot } from "./components/ScheduleEditors";
-import { apiDelete, apiEnabled, apiGet, apiPatch, apiPost, apiPut, changeOrganization, checkIntakeDuplicates, loadAttendance, loadAuditEvents, loadGroupDetail, loadGroupRoster, loadOperations, loadOverviewReport, loadPaymentPage, loadPaymentReminders, loadStudentPayments, loadSession, loadStudentAttendanceHistory, loadTeaching, loadWorkspace, loadWorkspaceGroupsPage, loadWorkspaceStudentsPage, recordPaymentReminder, refreshMe, runBillingRenewals, downloadStudentsExcel, type ApiAuditEvent, type ApiLeadComment, type ApiGroupDetail, type ApiGroupRosterStudent, type ApiPaymentReminder, type ApiStudentAttendanceHistoryItem, type ApiStudentSubscription, type IntakeDuplicateMatch, type OverviewReport, type Session, type WorkspaceBundle, type WorkspaceStudent } from "./api";
+import { apiDelete, apiEnabled, apiGet, apiPatch, apiPost, apiPut, changeOrganization, checkIntakeDuplicates, loadAttendance, loadAuditEvents, loadGroupDetail, loadGroupRoster, loadOperations, loadOverviewReport, loadStudentPayments, loadSession, loadStudentAttendanceHistory, loadTeaching, loadWorkspace, loadWorkspaceGroupsPage, loadWorkspaceStudentsPage, refreshMe, downloadStudentsExcel, type ApiAuditEvent, type ApiLeadComment, type ApiGroupDetail, type ApiGroupRosterStudent, type ApiPaymentReminder, type ApiStudentAttendanceHistoryItem, type ApiStudentSubscription, type IntakeDuplicateMatch, type OverviewReport, type Session, type WorkspaceBundle, type WorkspaceStudent } from "./api";
 
 
 type UiScale = 1 | 1.1 | 1.25 | 1.4;
@@ -58,8 +58,6 @@ function nextQuarterHourLocalInput() {
   date.setMinutes(Math.floor(date.getMinutes() / 15 + 1) * 15);
   return toLocalDateTimeInput(date.toISOString());
 }
-type PaymentStatusFilter = "all" | "pending" | "paid" | "refunded" | "cancelled";
-type PaymentOverdueFilter = "all" | "yes" | "no";
 
 
 
@@ -231,7 +229,6 @@ function App() {
     "1": { "8": "present", "9": "late" },
   });
   const [attendanceNotes, setAttendanceNotes] = useState<Record<EntityId, Record<EntityId, string>>>({});
-  const [attendanceConsume, setAttendanceConsume] = useState<Record<EntityId, Record<EntityId, boolean>>>({});
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceSaving, setAttendanceSaving] = useState(false);
   const [focusedAttendanceStudentId, setFocusedAttendanceStudentId] = useState<EntityId | null>(null);
@@ -246,32 +243,21 @@ function App() {
   const [lessonDetailsSaving, setLessonDetailsSaving] = useState(false);
   const [lessonEditing, setLessonEditing] = useState(true);
   const [plans, setPlans] = useState<PlanDemo[]>(apiEnabled ? [] : [
-    { id: "1", name: "8 занять / 30 днів", price: 1800, days: 30, lessons: 8, isActive: true },
+    { id: "1", name: "8 занять", price: 1800, days: 30, lessons: 8, isActive: true },
     { id: "2", name: "Індивідуальний", price: 0, days: 30, lessons: null, isActive: true },
   ]);
   const [payments, setPayments] = useState<PaymentDemo[]>(apiEnabled ? [] : [
     { id: "1", studentId: "8", planId: "1", amount: 1800, adjustedAmount: 1800, paidAmount: 0, refundedAmount: 0, balanceAmount: 1800, creditAmount: 0, dueDate: "2026-10-05", status: "pending" },
     { id: "2", studentId: "9", planId: "1", amount: 1800, adjustedAmount: 1800, paidAmount: 1800, refundedAmount: 0, balanceAmount: 0, creditAmount: 0, dueDate: "2026-09-28", status: "paid", method: "Картка" },
   ]);
-  const [paymentRegistryRows, setPaymentRegistryRows] = useState<PaymentDemo[]>([]);
-  const [paymentRegistryTotal, setPaymentRegistryTotal] = useState(0);
-  const [paymentRegistryOffset, setPaymentRegistryOffset] = useState(0);
   const [paymentRegistryQuery, setPaymentRegistryQuery] = useState("");
-  const [paymentRegistryStatus, setPaymentRegistryStatus] = useState<PaymentStatusFilter>("all");
-  const [paymentRegistryOverdue, setPaymentRegistryOverdue] = useState<PaymentOverdueFilter>("all");
-  const [paymentRegistrySort, setPaymentRegistrySort] = useState<"newest" | "due" | "student">("newest");
-  const [paymentRegistryLoading, setPaymentRegistryLoading] = useState(false);
-  const [paymentRegistryError, setPaymentRegistryError] = useState("");
-  const [paymentRegistryBilling, setPaymentRegistryBilling] = useState<Record<string, WorkspaceStudent["billing"]>>({});
-  const [paymentRegistryRefreshTick, setPaymentRegistryRefreshTick] = useState(0);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
-  const [paymentStudentId, setPaymentStudentId] = useState<EntityId>("8");
-  const [paymentPlanId, setPaymentPlanId] = useState<EntityId>("1");
-  const [paymentDueDate, setPaymentDueDate] = useState(() => defaultPaymentDueDate());
+  const [paymentStudentId, setPaymentStudentId] = useState<EntityId>("");
+  const [paymentPlanId, setPaymentPlanId] = useState<EntityId>("");
+  const topUpId = useRef("");
+  const [topUpAmount, setTopUpAmount] = useState("");
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [subscriptions, setSubscriptions] = useState<ApiStudentSubscription[]>([]);
-  const [reviewedId, setReviewedId] = useState<string | null>(null);
-  const [paymentAutoRenew, setPaymentAutoRenew] = useState(true);
   const [paymentContext, setPaymentContext] = useState("");
   const [paymentActionId, setPaymentActionId] = useState<EntityId | null>(null);
   const [focusedPaymentId, setFocusedPaymentId] = useState<EntityId | null>(null);
@@ -288,9 +274,8 @@ function App() {
   const [pauseNote, setPauseNote] = useState("");
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [planEditId, setPlanEditId] = useState<EntityId | null>(null);
-  const [planName, setPlanName] = useState("8 занять / 30 днів");
+  const [planName, setPlanName] = useState("8 занять");
   const [planPrice, setPlanPrice] = useState("");
-  const [planDays, setPlanDays] = useState("30");
   const [planLessons, setPlanLessons] = useState("8");
   const [planActive, setPlanActive] = useState(true);
   const [planSaving, setPlanSaving] = useState(false);
@@ -341,7 +326,7 @@ function App() {
       const data = await apiGet<Control>("/billing/control", current);
       if (version === controlVersion.current) {setControl(data); setControlError("");}
     } catch {
-      if (version === controlVersion.current) { setControl(null); setControlError("Не вдалося перевірити нагадування. Оновіть список."); }
+      if (version === controlVersion.current) { setControl(null); setControlError("Не вдалося завантажити залишки занять. Оновіть список."); }
     }
   };
   const [journalNotice, setJournalNotice] = useState("");
@@ -356,7 +341,6 @@ function App() {
     drafts.current.clear();
     setAttendance({});
     setAttendanceNotes({});
-    setAttendanceConsume({});
     return () => {controlVersion.current++;};
   }, [session?.user.id, session?.organizationId]);
   useEffect(() => {
@@ -549,9 +533,6 @@ function App() {
       const role = membership?.role ?? "";
       const financeRole = ["owner", "admin", "accountant"].includes(role);
       const reportRole = ["owner", "admin", "manager", "accountant"].includes(role);
-      if (financeRole) {
-        await runBillingRenewals(currentSession).catch(() => setWorkspaceError("Автопродовження не перевірено. Оновіть CRM."));
-      }
       const [bundle, operations, teaching, report, reminders] = await Promise.all([
         loadWorkspace(currentSession),
         loadOperations(currentSession),
@@ -561,16 +542,6 @@ function App() {
       ]);
       applyWorkspace(bundle, setLeads, setGroups, setStudentStates);
       applyOperations(operations, setLocations, setStaff, setPlans, setPayments, setSubscriptions);
-      setPaymentStudentId((current) =>
-        bundle.students.some((student) => student.student_id === current)
-          ? current
-          : (bundle.students[0]?.student_id ?? "")
-      );
-      setPaymentPlanId((current) =>
-        operations.plans.some((plan) => plan.id === current && plan.price_minor > 0)
-          ? current
-          : (operations.plans.find((plan) => plan.price_minor > 0)?.id ?? operations.plans[0]?.id ?? "")
-      );
       const activeOpsLocations = operations.locations.filter((location) => location.is_active);
       if (activeOpsLocations.length === 1) {
         setTrialLocationId(activeOpsLocations[0].id);
@@ -592,7 +563,6 @@ function App() {
       });
       setWorkspaceLoaded(true);
       setRegistryRefreshTick((value) => value + 1);
-      setPaymentRegistryRefreshTick((value) => value + 1);
     } catch (error) {
       setWorkspaceError(error instanceof Error ? error.message : "Не вдалося завантажити дані CRM");
       throw error;
@@ -729,69 +699,8 @@ function App() {
   }, [active, session?.accessToken, session?.organizationId, groupRegistryQuery, groupRegistrySort, groupRegistryOffset, registryRefreshTick]);
 
   useEffect(() => {
-    setPaymentRegistryOffset(0);
-  }, [paymentRegistryQuery, paymentRegistryStatus, paymentRegistryOverdue, paymentRegistrySort]);
-
-  useEffect(() => {
-    if (!apiEnabled || !session || active !== "Оплати") return;
-    let cancelled = false;
-    setPaymentRegistryLoading(true);
-    setPaymentRegistryError("");
-    const timer = window.setTimeout(() => {
-      loadPaymentPage(session, {
-        q: paymentRegistryQuery,
-        status: paymentRegistryStatus === "all" ? undefined : paymentRegistryStatus,
-        overdue: paymentRegistryOverdue === "all" ? undefined : paymentRegistryOverdue === "yes",
-        sort: paymentRegistrySort,
-        limit: PAYMENT_PAGE_SIZE,
-        offset: paymentRegistryOffset,
-      }).then((page) => {
-        if (cancelled) return;
-        if (paymentRegistryOffset > 0 && paymentRegistryOffset >= page.total) {
-          setPaymentRegistryOffset(page.total === 0 ? 0 : Math.floor((page.total - 1) / PAYMENT_PAGE_SIZE) * PAYMENT_PAGE_SIZE);
-          return;
-        }
-        setPaymentRegistryRows(page.items.map(paymentPageItemToDemo));
-        setPaymentRegistryTotal(page.total);
-      }).catch((error) => {
-        if (!cancelled) setPaymentRegistryError(error instanceof Error ? error.message : "Не вдалося завантажити сторінку оплат");
-      }).finally(() => {
-        if (!cancelled) setPaymentRegistryLoading(false);
-      });
-    }, 180);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [active, session?.accessToken, session?.organizationId, paymentRegistryQuery, paymentRegistryStatus, paymentRegistryOverdue, paymentRegistrySort, paymentRegistryOffset, paymentRegistryRefreshTick]);
-
-  useEffect(() => {
-    if (!apiEnabled || !session || active !== "Оплати") return;
-    let cancelled = false;
-    const loadBilling = async () => {
-      try {
-        const allStudents: WorkspaceStudent[] = [];
-        let offset = 0;
-        let total = 0;
-        do {
-          const page = await loadWorkspaceStudentsPage(session, { sort: "name", limit: 100, offset });
-          if (cancelled) return;
-          allStudents.push(...page.items);
-          total = page.total;
-          offset += page.items.length;
-          if (page.items.length === 0) break;
-        } while (offset < total);
-        if (!cancelled) {
-          setPaymentRegistryBilling(Object.fromEntries(allStudents.map((item) => [item.student_id, item.billing ?? null])));
-        }
-      } catch {
-        if (!cancelled) setPaymentRegistryBilling({});
-      }
-    };
-    void loadBilling();
-    return () => { cancelled = true; };
-  }, [active, session?.accessToken, session?.organizationId, paymentRegistryRefreshTick]);
-
+    if (active === "Оплати" && session && !control) void refreshControl(session);
+  }, [active, session?.organizationId]);
     const selected = leads.find((lead) => lead.id === selectedId) ?? null;
   const selectedMissingDetails = selected ? leadMissingDetails(selected) : [];
   const selectedStudent = leads.find((lead) => lead.id === selectedStudentId)
@@ -2259,7 +2168,6 @@ function App() {
         if (cancelled) return;
         if (drafts.current.has(selectedLesson.id)) return;
         const units = Object.fromEntries(rows.map(r => [r.student_id, !!r.consume_lesson]));
-        setAttendanceConsume(all => ({...all, [selectedLesson.id]: units}));
         setOriginalUnits(all => ({...all, [selectedLesson.id]: units}));
         const mapped: Record<EntityId, AttendanceValue> = {};
         const mappedNotes: Record<EntityId, string> = {};
@@ -2282,7 +2190,6 @@ function App() {
   const markAttendance = (studentId: EntityId, value: AttendanceValue) => {
     if (!selectedLesson) return;
     drafts.current.add(selectedLesson.id);
-    if (value === "absent") setAttendanceConsume(all => ({...all, [selectedLesson.id]: {...all[selectedLesson.id], [studentId]: true}}));
     setAttendance((all) => ({
       ...all,
       [selectedLesson.id]: { ...(all[selectedLesson.id] ?? {}), [studentId]: value },
@@ -2427,7 +2334,7 @@ function App() {
       const canOverride = role === "owner" || role === "admin";
       if (future && !canOverride) { setWorkspaceError("Заняття ще не почалося."); return; }
       const overLimit = lessonStudents.some(s => (control?.balances[s.id] ?? 0) <= -2 && !originalUnits[selectedLesson.id]?.[s.id] &&
-        (lessonMarks[s.id] === "present" || (lessonMarks[s.id] === "absent" && attendanceConsume[selectedLesson.id]?.[s.id])));
+        (lessonMarks[s.id] === "present" || lessonMarks[s.id] === "late"));
       const reason = canOverride && (future || overLimit || selectedLesson.status === "completed")
         ? window.prompt(future ? "Заняття ще не почалося. Вкажіть причину дострокового проведення" : overLimit ? "Борг перевищить два заняття. Вкажіть причину дозволу" : "Причина виправлення журналу")?.trim() : undefined;
       if (canOverride && (future || overLimit || selectedLesson.status === "completed") && !reason) return;
@@ -2439,13 +2346,12 @@ function App() {
             student_id: student.id,
             status: lessonMarks[student.id],
             note: attendanceNotes[selectedLesson.id]?.[student.id]?.trim() || null,
-            consume_lesson: student.bookingKind !== "moved" && lessonMarks[student.id] === "absent" ? (attendanceConsume[selectedLesson.id]?.[student.id] ?? false) : null,
           })),
         }, session);
         drafts.current.delete(selectedLesson.id);
         const unresolved = saved.filter(r => r.pending_unit).map(r => lessonStudents.find(s => s.id === r.student_id)?.child);
         setJournalNotice("Збережено · списано " + saved.filter(r => r.consume_lesson && !r.pending_unit).length +
-          (unresolved.length ? " · без пакета, у борг — " + unresolved.join(", ") : ""));
+          (unresolved.length ? " · у борг — " + unresolved.join(", ") : ""));
         reloadJournal(x => x + 1);
         await syncWorkspace(session);
         setLessonEditing(false);
@@ -2636,19 +2542,21 @@ function App() {
     }
   };
 
-  const openPaymentForm = () => {
-    setReviewedId(null);
-    const nextStudentId = activeStudents.some((student) => student.id === paymentStudentId)
-      ? paymentStudentId
-      : (activeStudents[0]?.id ?? "");
-    const nextPlanId = plans.some((plan) => plan.id === paymentPlanId && plan.isActive && plan.price > 0)
-      ? paymentPlanId
-      : (plans.find((plan) => plan.isActive && plan.price > 0)?.id ?? "");
-
-    setPaymentStudentId(nextStudentId);
-    setPaymentPlanId(nextPlanId);
-    setPaymentDueDate("");
-    setPaymentAutoRenew(true);
+  const billingStudents = control?.states
+    ? Object.entries(control.states).filter(([,s]) => s.active).map(([id,s]) => ({
+        id, child:s.name, parent:leads.find(l => l.id === id)?.parent ?? ""
+      })).sort((a,b) => a.child.localeCompare(b.child,"uk"))
+    : activeStudents;
+  const selectTopUpPlan = (id: string) => {
+    setPaymentPlanId(id);
+    setTopUpAmount(String(plans.find(p => p.id === id)?.price ?? ""));
+  };
+  const openPaymentForm = (student?: string, preferred?: string) => {
+    const available = plans.filter(plan => plan.isActive && plan.price > 0 && plan.lessons);
+    setPaymentStudentId(student ?? "");
+    selectTopUpPlan(available.find(p => p.id === preferred)?.id ?? available[0]?.id ?? "");
+    topUpId.current = crypto.randomUUID();
+    setPaymentActionMethod("card");
     setWorkspaceError("");
     setShowPaymentForm(true);
   };
@@ -2695,11 +2603,7 @@ function App() {
   };
 
   const goToStudentPayments = (studentId: EntityId, preferredId?: EntityId) => {
-    const name = control?.rows.find(r => r.student_id === studentId)?.name ??
-      control?.checks?.find(r => r.student_id === studentId)?.name ?? leads.find(l => l.id === studentId)?.child;
-    setPaymentRegistryStatus("all");
-    setPaymentRegistryOverdue("all");
-    setPaymentRegistryOffset(0);
+    const name = control?.states?.[studentId]?.name ?? leads.find(l => l.id === studentId)?.child;
     setPaymentRegistryQuery(name ?? "");
     closeGroupDetail();
     setActive("Оплати");
@@ -2708,56 +2612,30 @@ function App() {
   };
 
   const createPayment = async () => {
-    if (!paymentStudentId || !activeStudents.some((student) => student.id === paymentStudentId)) {
-      setWorkspaceError("Оберіть учня для нарахування.");
+    const plan = plans.find(p => p.id === paymentPlanId);
+    const amount = Math.round(Number(topUpAmount) * 100);
+    if (!plan?.isActive || !plan.lessons || !billingStudents.some(s => s.id === paymentStudentId)
+        || !Number.isSafeInteger(amount) || amount < 1 || amount > Math.round(plan.price * 100)) {
+      setWorkspaceError("Перевірте учня, тариф і внесену суму.");
       return;
     }
-    const plan = plans.find((item) => item.id === paymentPlanId);
-    if (!plan || !plan.isActive || plan.price <= 0) {
-      setWorkspaceError("Для нарахування оберіть активний тариф із заданою ціною.");
-      return;
+    if (!session) { setWorkspaceError("Для запису оплати потрібне підключення до CRM."); return; }
+    if (paymentSaving) return;
+    setPaymentSaving(true);
+    try {
+      setWorkspaceError("");
+      await apiPost("/billing/top-ups", {
+        student_id: paymentStudentId, plan_id: plan.id, request_id: topUpId.current,
+        price_minor: Math.round(plan.price * 100), lessons: plan.lessons,
+        method: paymentActionMethod, amount_minor: amount,
+      }, session);
+      setShowPaymentForm(false);
+      await syncWorkspace(session);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : "Не вдалося записати оплату.");
+    } finally {
+      setPaymentSaving(false);
     }
-    if (apiEnabled && session) {
-      if (paymentSaving) return;
-      setPaymentSaving(true);
-      try {
-        setWorkspaceError("");
-        await apiPost("/billing/charges", {
-          student_id: paymentStudentId,
-          plan_id: paymentPlanId,
-          reviewed_subscription_id: reviewedId,
-          group_id: reviewedId ? subscriptions.find(p => p.id === reviewedId)?.group_id ?? null : studentGroup(paymentStudentId)?.id ?? null,
-          starts_on: control?.today ?? localDateInput(new Date()),
-          due_date: paymentDueDate || null,
-          discount_minor: 0,
-          note: plan.name,
-          auto_renew: paymentAutoRenew,
-        }, session);
-        await syncWorkspace(session);
-        setShowPaymentForm(false);
-        return;
-      } catch (error) {
-        setWorkspaceError(error instanceof Error ? error.message : "Не вдалося створити нарахування.");
-        return;
-      } finally {
-        setPaymentSaving(false);
-      }
-    }
-    const nextId = crypto.randomUUID();
-    setPayments((items) => [...items, {
-      id: nextId,
-      studentId: paymentStudentId,
-      planId: paymentPlanId,
-      amount: plan.price,
-      adjustedAmount: plan.price,
-      paidAmount: 0,
-      refundedAmount: 0,
-      balanceAmount: plan.price,
-      creditAmount: 0,
-      dueDate: paymentDueDate,
-      status: "pending",
-    }]);
-    setShowPaymentForm(false);
   };
 
   const openPaymentAction = (payment: PaymentDemo, type: "partial" | "refund" | "adjustment") => {
@@ -2821,16 +2699,6 @@ function App() {
     }
   };
 
-  const toggleAutoRenew = async (subscriptionId: EntityId, next: boolean) => {
-    if (!session) return;
-    try {
-      await apiPatch(`/student-subscriptions/${subscriptionId}/auto-renew`, { auto_renew: next }, session);
-      await syncWorkspace(session);
-    } catch (error) {
-      setWorkspaceError(error instanceof Error ? error.message : "Не вдалося змінити автопродовження.");
-    }
-  };
-
   const openPauseSubscription = (subscriptionId: EntityId) => {
     setPauseSubscriptionId(subscriptionId);
     setPauseStart(localDateInput(new Date()));
@@ -2867,7 +2735,6 @@ function App() {
     setPlanEditId(null);
     setPlanName("");
     setPlanPrice("");
-    setPlanDays("30");
     setPlanLessons("8");
     setPlanActive(true);
     setPlanHistory([]);
@@ -2880,7 +2747,6 @@ function App() {
     setPlanEditId(plan.id);
     setPlanName(plan.name);
     setPlanPrice(String(plan.price));
-    setPlanDays(plan.days ? String(plan.days) : "");
     setPlanLessons(plan.lessons ? String(plan.lessons) : "");
     setPlanActive(plan.isActive);
     setPlanHistory([]);
@@ -2904,22 +2770,17 @@ function App() {
 
   const savePlan = async () => {
     const parsedPrice = planPrice === "" ? Number.NaN : Number(planPrice);
-    const parsedDays = planDays === "" ? null : Number(planDays);
     const parsedLessons = planLessons === "" ? null : Number(planLessons);
     if (!planName.trim() || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
       setWorkspaceError("Вкажіть назву та коректну ціну тарифу.");
-      return;
-    }
-    if (parsedDays !== null && (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 366)) {
-      setWorkspaceError("Кількість днів має бути цілим числом від 1 до 366.");
       return;
     }
     if (parsedLessons !== null && (!Number.isInteger(parsedLessons) || parsedLessons < 1 || parsedLessons > 365)) {
       setWorkspaceError("Кількість відвідувань має бути цілим числом від 1 до 365.");
       return;
     }
-    if (parsedDays === null && parsedLessons === null) {
-      setWorkspaceError("Вкажіть дні, відвідування або обидва значення.");
+    if (parsedLessons === null) {
+      setWorkspaceError("Вкажіть кількість занять.");
       return;
     }
     if (planSaving) return;
@@ -2930,7 +2791,7 @@ function App() {
         const payload = {
           name: planName.trim(),
           price_minor: Math.round(parsedPrice * 100),
-          period_days: parsedDays,
+          period_days: null,
           lessons_included: parsedLessons,
           ...(planEditId ? { is_active: planActive } : {}),
         };
@@ -2945,7 +2806,7 @@ function App() {
           ...item,
           name: planName.trim(),
           price: parsedPrice,
-          days: parsedDays,
+          days: null,
           lessons: parsedLessons,
           isActive: planActive,
         } : item));
@@ -2954,7 +2815,7 @@ function App() {
           id: crypto.randomUUID(),
           name: planName.trim(),
           price: parsedPrice,
-          days: parsedDays,
+          days: null,
           lessons: parsedLessons,
           isActive: true,
         }]);
@@ -3012,49 +2873,7 @@ function App() {
     }
   };
 
-  const demoPaymentFilteredRows = useMemo(() => {
-    const query = normalizedSearch(paymentRegistryQuery);
-    let rows = payments.filter((payment) => {
-      if (paymentRegistryStatus !== "all" && payment.status !== paymentRegistryStatus) return false;
-      if (paymentRegistryOverdue === "yes" && payment.status !== "overdue") return false;
-      if (paymentRegistryOverdue === "no" && payment.status === "overdue") return false;
-      if (!query) return true;
-      const student = leads.find((lead) => lead.id === payment.studentId);
-      const plan = plans.find((item) => item.id === payment.planId);
-      return [payment.studentName, payment.contactName, payment.studentPhone, payment.contactPhone,
-        student?.child, student?.parent, student?.phone, student?.childPhone, plan?.name, payment.dueDate]
-        .some((value) => searchMatches(query, value));
-    });
-    rows = [...rows];
-    if (paymentRegistrySort === "due") rows.sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
-    if (paymentRegistrySort === "student") rows.sort((a, b) =>
-      (a.studentName ?? leads.find((lead) => lead.id === a.studentId)?.child ?? "")
-        .localeCompare(b.studentName ?? leads.find((lead) => lead.id === b.studentId)?.child ?? "", "uk-UA")
-    );
-    return rows;
-  }, [payments, leads, plans, paymentRegistryQuery, paymentRegistryStatus, paymentRegistryOverdue, paymentRegistrySort]);
-  const visiblePaymentRows = apiEnabled
-    ? paymentRegistryRows
-    : demoPaymentFilteredRows.slice(paymentRegistryOffset, paymentRegistryOffset + PAYMENT_PAGE_SIZE);
-  const visiblePaymentTotal = apiEnabled ? paymentRegistryTotal : demoPaymentFilteredRows.length;
-  const paymentCounts = overviewReport ? {
-    paid: overviewReport.payments.paid_count,
-    pending: overviewReport.payments.pending_count,
-    overdue: overviewReport.payments.overdue_count,
-  } : {
-    paid: payments.filter((payment) => payment.status === "paid").length,
-    pending: payments.filter((payment) => payment.balanceAmount > 0 && payment.status !== "cancelled").length,
-    overdue: payments.filter((payment) => payment.status === "overdue").length,
-  };
-  const paymentTotals = overviewReport ? {
-    paid: overviewReport.payments.paid_minor / 100,
-    pending: overviewReport.payments.pending_minor / 100,
-    overdue: overviewReport.payments.overdue_minor / 100,
-  } : {
-    paid: payments.reduce((sum, payment) => sum + Math.max(0, payment.paidAmount - payment.refundedAmount), 0),
-    pending: payments.filter((payment) => payment.status === "pending" || payment.status === "overdue").reduce((sum, payment) => sum + payment.balanceAmount, 0),
-    overdue: payments.filter((payment) => payment.status === "overdue").reduce((sum, payment) => sum + payment.balanceAmount, 0),
-  };
+  const received = payments.reduce((sum, p) => sum + Math.max(0, p.paidAmount - p.refundedAmount), 0);
 
   const attendanceValues = Object.values(attendance).flatMap((lesson) => Object.values(lesson));
   const attendanceStats = {
@@ -3449,9 +3268,7 @@ function App() {
       if (priority !== 0) return priority;
       return dateValue(a.nextContactAt, dateValue(a.createdAt)) - dateValue(b.nextContactAt, dateValue(b.createdAt));
     }) : [];
-  const dashboardPaymentTasks = canSeePayments ? control?.rows.filter(r => !r.waiting) ?? [] : [];
-  const reviewCount = (control?.checks?.length ?? 0) + (control?.review.length ?? 0);
-  const dashboardTaskCount = dashboardLeadTasks.length + dashboardPaymentTasks.length;
+  const dashboardTaskCount = dashboardLeadTasks.length;
   const searchTerm = normalizedSearch(searchQuery);
   const searchLeads = searchTerm ? leads.filter((item) =>
     [item.child, item.parent, item.phone, item.childPhone, item.source, item.status, studentGroup(item.id)?.name]
@@ -3463,7 +3280,8 @@ function App() {
   const searchStaff = searchTerm ? staff.filter((item) =>
     [item.fullName, item.email, item.phone, item.role].some((value) => searchMatches(searchTerm, value))
   ).slice(0, 6) : [];
-  const searchPayments = searchTerm ? payments.filter((payment) => {
+  const searchPayments = searchTerm && canSeePayments ? payments.filter((payment) => {
+    if (payment.id !== control?.states?.[payment.studentId]?.last?.payment_id) return false;
     const student = leads.find((lead) => lead.id === payment.studentId);
     const plan = plans.find((item) => item.id === payment.planId);
     return [student?.child, student?.parent, student?.phone, student?.childPhone, plan?.name]
@@ -3546,25 +3364,6 @@ function App() {
 
         {canSeePayments && session && (active === "Дашборд" || active === "Оплати") && controlError &&
           <div role="alert">{controlError} <button className="search" onClick={() => void refreshControl(session)}>Оновити</button></div>}
-        {active === "Дашборд" && canSeePayments && control && (control.rows.some(r => !r.waiting || (r.balance ?? 0) < 0 || r.pending > 0) || reviewCount > 0) && <button className="search dashboardFinance" onClick={() => setActive("Оплати")}>
-          Зв’язатися · {control.rows.filter(r => !r.waiting).length}　Борг за заняття · {control.rows.filter(r => (r.balance ?? 0) < 0).length}　Без пакета · {control.rows.filter(r => r.pending > 0).length}　Перевірити · {reviewCount}
-        </button>}
-        {active === "Оплати" && session && canSeePayments && control && <BillingControl data={control} session={session}
-          refresh={() => refreshControl(session)} open={goToStudentPayments} lesson={goToLesson}
-          renew={item => {
-            const pack = subscriptions.find(p => p.id === item.renew_id);
-            if (!pack || !activeStudents.some(s => s.id === item.student_id) ||
-                !plans.some(p => p.id === pack.plan_id && p.isActive && p.price > 0)) {
-              setWorkspaceError("Перевірте активність учня й тарифу та оновіть сторінку.");
-              return;
-            }
-            openPaymentForm();
-            setReviewedId(pack.id);
-            setPaymentStudentId(item.student_id);
-            setPaymentPlanId(pack.plan_id);
-            setPaymentAutoRenew(pack.auto_renew);
-            setPaymentDueDate(control.states?.[item.student_id]?.visit ?? "");
-          }}/>}
         {active === "Відвідування" && journalNotice && <div role="status" className="panel">{journalNotice}</div>}
         {active === "Відвідування" && journalFailed && <button className="search" onClick={() => reloadJournal(x=>x+1)}>Оновити журнал</button>}
         {active === "Дашборд" && <DashboardView
@@ -3573,17 +3372,14 @@ function App() {
           todayLessons={todayLessons}
           todayTrials={todayTrials}
           dashboardLeadTasks={dashboardLeadTasks}
-          dashboardPaymentTasks={dashboardPaymentTasks}
           dashboardTaskCount={dashboardTaskCount}
           todayKey={todayKey}
           canSeeSchedule={canSeeSchedule}
-          money={money}
           onOpenSchedule={() => setActive("Розклад")}
           onOpenLesson={goToLesson}
           onOpenGroup={goToGroup}
           onOpenLead={openLead}
           onOpenStudent={(studentId) => { setSelectedStudentId(studentId); setActive("Учні"); }}
-          onOpenPayment={goToStudentPayments}
         />}
 
         {active === "Заявки" && <section className="panel leadsPage">
@@ -3736,12 +3532,6 @@ function App() {
           attendanceNotes={attendanceNotes}
           balances={control?.balances ?? {}}
           originalUnits={originalUnits}
-          consumption={attendanceConsume}
-          onConsume={(id, checked) => {
-            if (!selectedLesson) return;
-            drafts.current.add(selectedLesson.id);
-            setAttendanceConsume(all => ({...all,[selectedLesson.id]:{...all[selectedLesson.id],[id]:checked}}));
-          }}
           attendanceLoading={attendanceLoading || journalFailed || !rosterReady}
           attendanceSaving={attendanceSaving}
           onPreviousDay={() => setAttendanceDayOffset((value) => value - 1)}
@@ -3779,47 +3569,22 @@ function App() {
         />}
 
         {active === "Оплати" && <PaymentsView
-          payments={visiblePaymentRows}
-          allPayments={payments}
-          billingStates={control?.states}
-          today={control?.today ?? todayKey}
-          onLoadPaymentArchive={async (studentId) => {
-            if (!session) return [];
-            const history = await loadStudentPayments(session, studentId);
-            return history.map(paymentReadToDemo);
-          }}
+          states={control?.states}
           plans={plans}
-          subscriptions={subscriptions}
-          studentBilling={paymentRegistryBilling}
-          leads={leads}
-          paymentTotals={paymentTotals}
-          paymentCounts={paymentCounts}
           query={paymentRegistryQuery}
-          statusFilter={paymentRegistryStatus}
-          overdueFilter={paymentRegistryOverdue}
-          sort={paymentRegistrySort}
-          pageTotal={visiblePaymentTotal}
-          pageLimit={PAYMENT_PAGE_SIZE}
-          pageOffset={paymentRegistryOffset}
-          loading={apiEnabled && paymentRegistryLoading}
-          error={paymentRegistryError}
           onQueryChange={setPaymentRegistryQuery}
-          onStatusFilterChange={setPaymentRegistryStatus}
-          onOverdueFilterChange={setPaymentRegistryOverdue}
-          onSortChange={setPaymentRegistrySort}
-          onPreviousPage={() => setPaymentRegistryOffset((value) => Math.max(0, value - PAYMENT_PAGE_SIZE))}
-          onNextPage={() => setPaymentRegistryOffset((value) => value + PAYMENT_PAGE_SIZE)}
-          focusedPaymentId={focusedPaymentId}
+          loadHistory={async (id) => {
+            if (!session) throw new Error();
+            const [events, payments] = await Promise.all([
+              apiGet<VisitEvent[]>("/billing/visits/" + id, session), loadStudentPayments(session, id)
+            ]);
+            return { events, payments: payments.map(paymentReadToDemo) };
+          }}
           canManagePlans={canManagePlans}
           showInactivePlans={showInactivePlans}
           money={money}
-          formatPhone={formatUaPhone}
           onOpenPaymentForm={openPaymentForm}
           onOpenPaymentAction={openPaymentAction}
-          onToggleAutoRenew={toggleAutoRenew}
-          onOpenPlanChange={openPlanChange}
-          onResumeSubscription={resumeSubscriptionNow}
-          onPauseSubscription={openPauseSubscription}
           onOpenPlanCreate={openPlanCreate}
           onOpenPlanEdit={openPlanEdit}
           onToggleInactivePlans={() => setShowInactivePlans((value) => !value)}
@@ -3874,9 +3639,7 @@ function App() {
           totalCapacity={totalCapacity}
           attendanceRate={attendanceRate}
           attendanceTotal={overviewReport?.attendance.total ?? attendanceValues.length}
-          paidAmount={money(overviewReport ? overviewReport.payments.paid_minor / 100 : paymentTotals.paid)}
-          pendingAmount={money(overviewReport ? overviewReport.payments.pending_minor / 100 : paymentTotals.pending)}
-          overdueAmount={money(overviewReport ? overviewReport.payments.overdue_minor / 100 : paymentTotals.overdue)}
+          paidAmount={money(overviewReport ? overviewReport.payments.paid_minor / 100 : received)}
           funnel={[
             { label: "Нова", count: overviewFunnelCount(overviewReport, "new", leads.filter((x) => x.status === "Нова").length) },
             { label: "Пробне", count: overviewFunnelCount(overviewReport, "trial_scheduled", leads.filter((x) => x.status === "Пробне заплановано").length) },
@@ -4122,15 +3885,15 @@ function App() {
       <BillingDialogs
         plans={plans}
         subscriptions={subscriptions}
-        activeStudents={activeStudents}
+        activeStudents={billingStudents}
         money={money}
-        reviewing={!!reviewedId}
-        paymentMinDate={control?.today ?? localDateInput(new Date())}
+        topUpAmount={topUpAmount}
+        onTopUpAmount={setTopUpAmount}
+        paymentError={workspaceError}
         showPlanForm={showPlanForm}
         planEditId={planEditId}
         planName={planName}
         planPrice={planPrice}
-        planDays={planDays}
         planLessons={planLessons}
         planActive={planActive}
         planSaving={planSaving}
@@ -4141,7 +3904,6 @@ function App() {
         onClosePlanForm={() => { setShowPlanForm(false); setPlanEditId(null); }}
         onPlanNameChange={setPlanName}
         onPlanPriceChange={setPlanPrice}
-        onPlanDaysChange={setPlanDays}
         onPlanLessonsChange={setPlanLessons}
         onPlanActiveChange={setPlanActive}
         onSavePlan={savePlan}
@@ -4149,14 +3911,10 @@ function App() {
         showPaymentForm={showPaymentForm}
         paymentStudentId={paymentStudentId}
         paymentPlanId={paymentPlanId}
-        paymentDueDate={paymentDueDate}
-        paymentAutoRenew={paymentAutoRenew}
         paymentSaving={paymentSaving}
         onClosePaymentForm={() => setShowPaymentForm(false)}
-        onPaymentStudentChange={id => {setPaymentStudentId(id); setPaymentDueDate("");}}
-        onPaymentPlanChange={setPaymentPlanId}
-        onPaymentDueDateChange={setPaymentDueDate}
-        onPaymentAutoRenewChange={setPaymentAutoRenew}
+        onPaymentStudentChange={setPaymentStudentId}
+        onPaymentPlanChange={selectTopUpPlan}
         onCreatePayment={createPayment}
         paymentActionId={paymentActionId}
         paymentContext={paymentContext}
@@ -4204,9 +3962,7 @@ function App() {
           charge={canSeePayments ? planId => {
             setSelectedStudentId(null);
             setActive("Оплати");
-            openPaymentForm();
-            setPaymentStudentId(selectedStudent.id);
-            setPaymentPlanId(planId);
+            openPaymentForm(selectedStudent.id, planId);
           } : undefined}
         /> : undefined}
         key={selectedStudent?.id ?? "closed"}
@@ -4505,7 +4261,7 @@ function overviewFunnelCount(report: OverviewReport | null, status: WorkspaceBun
 
 
 function formatMoney(value: number, locale = "uk-UA", currency = "UAH") {
-  return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value).replace("₴", "грн");
 }
 
 

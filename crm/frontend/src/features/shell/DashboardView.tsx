@@ -1,5 +1,4 @@
 import { UiIcon } from "../../components/UiIcon";
-import type { Control } from "../billing/BillingControl";
 
 import type { GroupItem } from "../groups/types";
 import { leadActionMeta, type EntityId, type Lead } from "../leads/model";
@@ -14,17 +13,14 @@ type DashboardViewProps = {
   todayLessons: LessonItem[];
   todayTrials: Lead[];
   dashboardLeadTasks: Lead[];
-  dashboardPaymentTasks: Control["rows"];
   dashboardTaskCount: number;
   todayKey: string;
   canSeeSchedule: boolean;
-  money: (value: number) => string;
   onOpenSchedule: () => void;
   onOpenLesson: (lessonId: EntityId) => void;
   onOpenGroup: (groupId: EntityId) => void;
   onOpenLead: (leadId: EntityId) => void;
   onOpenStudent: (studentId: EntityId) => void;
-  onOpenPayment: (studentId: EntityId, paymentId?: EntityId) => void;
 };
 
 export function DashboardView({
@@ -35,17 +31,14 @@ export function DashboardView({
   todayTrials,
   dashboardLeadTasks,
 
-  dashboardPaymentTasks,
   dashboardTaskCount,
   todayKey,
   canSeeSchedule,
-  money,
   onOpenSchedule,
   onOpenLesson,
   onOpenGroup,
   onOpenLead,
   onOpenStudent,
-  onOpenPayment,
 }: DashboardViewProps) {
   return <section className="todayDashboard">
     <div className="todayIntro">
@@ -105,17 +98,6 @@ export function DashboardView({
           return <button className="todayActionRow" key={"lead-" + lead.id} onClick={() => onOpenLead(lead.id)}>
             <span className={"todayActionType lead action-" + meta.type}><UiIcon name={meta.icon} size={15} /> {meta.label}</span>
             <span className="todayActionText"><b>{lead.child}, {lead.age} років</b><small>{kind} · {detail}</small></span>
-            <span className="todayActionArrow"><UiIcon name="forward" /></span>
-          </button>;
-        })}
-        {dashboardPaymentTasks.map(row => {
-          const amount = row.invoices.reduce((sum, bill) => sum + bill.amount, 0);
-          const urgent = (row.balance ?? 0) < 0 || row.invoices.some(i => i.due && i.due < todayKey);
-          return <button className="todayActionRow" key={"billing-" + row.student_id}
-            onClick={() => onOpenPayment(row.student_id, row.invoices[0]?.id)}>
-            <span className={"todayActionType payment " + (urgent ? "urgent" : "")}>{urgent ? "Борг" : "Оплата"}</span>
-            <span className="todayActionText"><b>{row.name}{amount > 0 && " · " + money(amount / 100)}</b>
-              <small>{row.label}{row.due && " · " + row.due.split("-").reverse().join(".")}</small></span>
             <span className="todayActionArrow"><UiIcon name="forward" /></span>
           </button>;
         })}

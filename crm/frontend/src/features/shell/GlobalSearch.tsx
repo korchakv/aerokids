@@ -101,7 +101,7 @@ export function GlobalSearch({
             const plan = plans.find((item) => item.id === payment.planId);
             return <button key={payment.id} onClick={() => { close(); onOpenPayment(payment.id); }}>
               <span><b>{student?.child ?? "Учень"} · {plan?.name ?? "Оплата"}</b><small>{student?.parent ?? "Відповідальний не вказаний"}{student?.phone ? " · " + formatUaPhone(student.phone) : ""}</small></span>
-              <i>{payment.balanceAmount > 0 ? "Залишок " + money(payment.balanceAmount) : "Сплачено"}</i>
+              <i>Оплачено · {money(payment.paidAmount - payment.refundedAmount)}</i>
             </button>;
           })}
         </div>}

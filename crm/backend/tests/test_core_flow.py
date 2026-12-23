@@ -936,6 +936,9 @@ def test_attendance_consumes_subscription_and_excused_absence_is_free(client):
         "starts_on": date.today().isoformat(), "due_date": date.today().isoformat(), "auto_renew": True,
     })
     assert charge.status_code == 201, charge.text
+    pid = charge.json()["payment"]["id"]
+    assert client.post(f"/payments/{pid}/receipts", headers=headers,
+                       json={"amount_minor": 100000, "method": "cash"}).is_success
 
     lesson1 = client.post("/lesson-sessions", headers=headers, json={"group_id": group_id, "starts_at": f"{(date.today() + timedelta(days=1)).isoformat()}T17:00:00+03:00"}).json()
     assert client.put(f"/lesson-sessions/{lesson1['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "present"}]}).status_code == 200
@@ -960,7 +963,7 @@ def test_attendance_consumes_subscription_and_excused_absence_is_free(client):
     lesson3 = client.post("/lesson-sessions", headers=headers, json={"group_id": group_id, "starts_at": f"{(date.today() + timedelta(days=3)).isoformat()}T17:00:00+03:00"}).json()
     assert client.put(f"/lesson-sessions/{lesson3['id']}/attendance", headers=headers, json={"items": [{"student_id": student["id"], "status": "absent", "consume_lesson": True}]}).status_code == 200
     subs = client.get(f"/student-subscriptions?student_id={student['id']}", headers=headers).json()
-    assert subs[0]["used_lessons"] == 2 and subs[0]["remaining_lessons"] == 2
+    assert subs[0]["used_lessons"] == 1 and subs[0]["remaining_lessons"] == 3
 
 
 def test_student_attendance_history_endpoint(client):
@@ -1107,7 +1110,7 @@ def test_subscription_starts_from_first_planned_lesson(client):
     assert charge.json()["subscription"]["ends_on"] == (first_date + timedelta(days=29)).isoformat()
 
 
-def test_change_tariff_now_keeps_overpayment_on_original_payment(client):
+def test_change_tariff_now_keeps_overpayment_on_original_payment(client, legacy_invoices):
     org = create_org(client, "Immediate Tariff Credit", "immediate-tariff-credit")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Матвій"}).json()
@@ -3236,7 +3239,7 @@ def test_cancel_pending_charge_cancels_linked_subscription(client):
     assert paid.status_code == 409
 
 
-def test_payment_reminder_queue_is_staged_and_deduplicated(client):
+def test_payment_reminder_queue_is_staged_and_deduplicated(client, legacy_invoices):
     org = create_org(client, "Reminder Billing", "reminder-billing")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Марко"}).json()
@@ -3326,8 +3329,8 @@ def test_group_detail_contains_attendance_and_billing(client):
     assert member["student_id"] == student["id"]
     assert member["attendance"]["absent"] == 1
     assert member["attendance"]["total"] == 1
-    assert member["billing"]["status"] == "overdue"
-    assert member["billing"]["amount_due_minor"] == 180000
+    assert member["billing"]["status"] == "no_plan"
+    assert member["billing"]["amount_due_minor"] == 0
     assert len(member["payments"]) == 1
 
 
@@ -3489,7 +3492,7 @@ def test_subscription_pause_resume_extends_period(client):
     assert refreshed["status"] == "active"
 
 
-def test_auto_renewal_is_idempotent_and_requires_active_enrollment(client):
+def test_auto_renewal_is_idempotent_and_requires_active_enrollment(client, legacy_invoices):
     org = create_org(client, "Renew Sub", "renew-sub")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Марта"}).json()
@@ -3531,7 +3534,7 @@ def test_auto_renewal_is_idempotent_and_requires_active_enrollment(client):
     assert subscriptions[1]["status"] == "active"
 
 
-def test_auto_renewal_skips_stale_subscription_instead_of_backfilling(client):
+def test_auto_renewal_skips_stale_subscription_instead_of_backfilling(client, legacy_invoices):
     org = create_org(client, "Stale Renew", "stale-renew")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Назар"}).json()
@@ -3612,7 +3615,7 @@ def test_adjustment_cannot_create_hidden_overpayment(client):
     assert invalid.status_code == 422
 
 
-def test_auto_renewal_handles_recently_expired_period(client):
+def test_auto_renewal_handles_recently_expired_period(client, legacy_invoices):
     org = create_org(client, "Recent Expired Renew", "recent-expired-renew")
     headers = {"X-Organization-Id": org["id"]}
     student = client.post("/students", headers=headers, json={"first_name": "Святослав"}).json()

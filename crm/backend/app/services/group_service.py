@@ -496,8 +496,9 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
         for kind, key, count in db.execute(union_all(*parts)):
             target = usage_by_subscription if kind == "used" else pending_visits
             target[key] = target.get(key, 0) + int(count)
+    from app.core.config import settings
     next_session_by_student = {}
-    if finance_visible:
+    if finance_visible and settings.legacy_invoice_billing:
         next_session_rows = db.execute(
             select(Enrollment.student_id, LessonSession.starts_at)
             .join(LessonSession, LessonSession.group_id == Enrollment.group_id)
@@ -518,7 +519,7 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 next_session_by_student.setdefault(student_id, local_start.date())
 
     from app.services import personal_schedule
-    if finance_visible and personalized:
+    if finance_visible and personalized and settings.legacy_invoice_billing:
         next_session_by_student.update(personal_schedule.next_dates(db, org_id, personalized, today, upcoming=True))
     personal = {}
     for rule in (db.scalars(select(PersonalSchedule).where(PersonalSchedule.organization_id == org_id,
@@ -590,6 +591,8 @@ def group_detail(db: Session, org_id: UUID, group_id: UUID, user_id: UUID | None
                 (item for item in payment_rows if item.paid_minor - item.refunded_minor > 0),
                 None,
             )
+            if not settings.legacy_invoice_billing:
+                pending = []
             if pending:
                 next_due_date = min((bill.due_date for bill in pending if bill.due_date), default=None)
             if pending and next_due_date and next_due_date < today:

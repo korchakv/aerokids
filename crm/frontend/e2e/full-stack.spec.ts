@@ -371,7 +371,7 @@ test("owner can open modular payments workspace", async ({ page }) => {
   await page.getByTestId("plan-dialog").getByRole("button", { name: "Закрити", exact: true }).click();
   await expect(page.getByTestId("plan-dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Нарахування" }).click();
+  await page.getByRole("button", { name: "Нова оплата" }).click();
   await expect(page.getByTestId("payment-create-dialog")).toBeVisible();
   await page.getByTestId("payment-create-dialog").getByRole("button", { name: "Закрити", exact: true }).click();
   await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
@@ -422,17 +422,8 @@ test("student and group registries use database-backed page search", async ({ pa
   expect((await groupRequest).ok()).toBeTruthy();
   await expect(page.getByTestId("groups-workspace").getByText("За пошуком груп не знайдено")).toBeVisible();
 
-  const paymentPageRequest = page.waitForResponse((response) =>
-    response.url().includes("/payments/page") && response.request().method() === "GET"
-  );
   await navigate(page, "Оплати");
-  expect((await paymentPageRequest).ok()).toBeTruthy();
-  const paymentSearchRequest = page.waitForResponse((response) =>
-    response.url().includes("/payments/page")
-      && new URL(response.url()).searchParams.get("q") === "definitely-no-payment"
-  );
   await page.getByTestId("payments-search").fill("definitely-no-payment");
-  expect((await paymentSearchRequest).ok()).toBeTruthy();
   await expect(page.getByTestId("payments-workspace").getByText("За цим фільтром оплат не знайдено.")).toBeVisible();
 });
 
@@ -565,8 +556,8 @@ test("compact navigation and dialogs work with keyboard and touch", async ({ pag
   await navigate(page, "Оплати");
   await expect(page.locator(".headerPrimaryAction")).toHaveCount(0);
   await expect(page.locator(".shell > main > header h1")).toHaveText("Оплати");
-  await page.getByRole("button", { name: "Нарахування", exact: true }).click();
-  const billing = page.getByRole("dialog", { name: "Нове нарахування" });
+  await page.getByRole("button", { name: "Нова оплата", exact: true }).click();
+  const billing = page.getByRole("dialog", { name: "Нова оплата" });
   await expect(billing).toBeVisible();
   // Simulate a workflow step unmounting the button that held focus.
   await billing.evaluate(el => (el.ownerDocument.activeElement as HTMLElement)?.blur());
@@ -574,31 +565,27 @@ test("compact navigation and dialogs work with keyboard and touch", async ({ pag
   await expect(page.getByTestId("payment-create-dialog")).toHaveCount(0);
 });
 
-test("one overdue invoice is counted once and visible with zero paid visits", async ({ page }) => {
-  const sid = "billing-sample";
-  await page.route("**/reports/overview", async route => {
-    const response = await route.fetch();
-    const report = await response.json();
-    report.payments = { paid_count: 0, paid_minor: 0, pending_count: 1, pending_minor: 200000,
-      overdue_count: 1, overdue_minor: 200000 };
-    await route.fulfill({ response, json: report });
-  });
+test("visit balances show one row each, even with an uncollected invoice", async ({ page }) => {
+  const states = {
+    a:{name:"Антон",active:true,balance:0,last:null},
+    b:{name:"Оля",active:true,balance:1,last:{amount:50000,units:2}},
+    c:{name:"Ігор",active:true,balance:-1,last:null},
+    d:{name:"Іван",active:true,balance:10,last:{amount:200000,units:8}}
+  };
   await page.route("**/billing/control", route => route.fulfill({ json: {
-    rows: [], balances: { [sid]: 0 }, today: "2026-12-22", review: [],
-    states: { [sid]: { label: "Прострочено", balance: 0, overdue: true, open_count: 1, amount: 200000 } },
-    checks: [{ student_id: sid, name: "Учень тест", reasons: ["Неоплачений попередній рахунок"] }]
+    states, balances: {a:0,b:1,c:-1,d:10}, today:"2026-12-22",
   }}));
-  await page.route("**/payments/page?*", route => route.fulfill({ json: { total: 1, items: [{
-    id: "sample-receipt", student_id: sid, student_name: "Учень тест", status: "pending",
-    due_date: "2026-12-21", amount_minor: 200000, balance_minor: 200000, adjusted_amount_minor: 200000,
-    paid_minor: 0, refunded_minor: 0, credit_minor: 0
-  }] }}));
   await login(page);
-  await navigate(page, "Оплати");
-  await expect(page.locator(".paymentStats article").nth(1).locator("strong")).toHaveText(/2\s?000/);
-  await expect(page.locator(".paymentStats article").nth(1).locator("small")).toContainText("1 ");
-  await expect(page.locator(".paymentRow .paymentStatus")).toHaveText("Прострочено");
-  await expect(page.locator(".billingLine")).toContainText("0 зан.");
-  await page.getByRole("button", {name: /Потребують перевірки/}).click();
-  await expect(page.getByText("Неоплачений попередній рахунок")).toBeVisible();
+  await navigate(page,"Оплати");
+  const list = page.locator(".visitList");
+  await expect(list.locator(".visitName")).toHaveCount(4);
+  await expect(list.locator(".visitBadge")).toHaveText([
+    "Борг · 1 заняття","0 занять · Потрібна оплата","Останнє заняття","Доступно 10 занять"
+  ]);
+  await expect(list.getByText("500 грн · 2 заняття")).toBeVisible();
+  await expect(page.getByText(/Контроль оплат|Прострочено|Наступна оплата|Оплатити до|Очікується/)).toHaveCount(0);
+  await expect(list.locator("time")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
+  await list.locator(".visitLine").filter({hasText:"Оля"}).getByText("Поповнити").click();
+  await expect(page.getByTestId("payment-create-dialog").locator('input[type="date"]')).toHaveCount(0);
 });

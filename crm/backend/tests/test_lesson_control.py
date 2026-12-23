@@ -85,7 +85,7 @@ def test_debt_limit_and_exceptions(client):
     assert s.balance() == 6
 
 
-def test_reminder_stages_and_repeat_save(client):
+def test_reminder_stages_and_repeat_save(client, legacy_invoices):
     s = School(client, 3)
     s.pay(s.charge())
     a,b,c,d = [s.lesson(i) for i in range(1,5)]
@@ -111,7 +111,7 @@ def test_reminder_stages_and_repeat_save(client):
     assert len(s.get("/payments")) == 2
 
 
-def test_choice_and_historical_correction(client):
+def test_choice_and_historical_correction(client, legacy_invoices):
     s = School(client, 2)
     s.pay(s.charge())
     a,b,c = [s.lesson(i) for i in range(1,4)]
@@ -133,11 +133,11 @@ def test_manual_exhaustion_and_no_invented_due_date(client):
     s = School(client, 1)
     s.pay(s.charge(False))
     s.mark(s.lesson(1))
-    assert s.get()["rows"][0]["balance"] == 0
+    assert s.get()["states"][s.sid]["balance"] == 0
     assert len(s.get("/payments")) == 1
 
 
-def test_schedule_after_renewal(client):
+def test_schedule_after_renewal(client, legacy_invoices):
     s = School(client, 2)
     s.pay(s.charge())
     s.mark(s.lesson(1))
@@ -161,7 +161,7 @@ def test_transfer_keeps_remaining_units(client):
     assert s.balance() == 6
 
 
-def test_invoice_follow_up_survives_reminder_stage_suppression(client):
+def test_invoice_follow_up_survives_reminder_stage_suppression(client, legacy_invoices):
     school = School(client)
     today = date.fromisoformat(school.get()["today"])
     invoice = school.post("/payments", student_id=school.sid, amount_minor=250000, due_date=str(today))
@@ -236,8 +236,8 @@ def test_weekly_student_is_expected_and_billed_only_in_selected_slot(client):
         assert result.status_code == 200, result.text
     assert school.get()["balances"][school.sid] == 0
     invoices = school.get(f"/payments?student_id={school.sid}")
-    assert len(invoices) == 2
-    assert next(invoice for invoice in invoices if invoice["status"] == "pending")["due_date"] == next_week.isoformat()
+    assert len(invoices) == 1
+    assert invoices[0]["status"] == "paid"
 
 
 def test_finalizing_partial_roster_checks_debt_for_earlier_marks(client):
@@ -257,7 +257,7 @@ def test_finalizing_partial_roster_checks_debt_for_earlier_marks(client):
     assert [row["student_id"] for row in school.get(f"/lesson-sessions/{third}/attendance")] == [school.sid]
 
 
-def test_finished_pack_is_reviewed_without_silent_rebilling(client):
+def test_finished_pack_is_reviewed_without_silent_rebilling(client, legacy_invoices):
     school = School(client, 1)
     school.pay(school.charge(False))
     school.mark(school.lesson(1))
@@ -281,7 +281,7 @@ def test_finished_pack_is_reviewed_without_silent_rebilling(client):
     assert school.get()["states"][school.sid]["open_count"] == 1
 
 
-def test_new_invoice_does_not_inherit_routine_call(client):
+def test_new_invoice_does_not_inherit_routine_call(client, legacy_invoices):
     school = School(client, 2)
     school.pay(school.charge())
     a, b, _ = [school.lesson(i) for i in (1, 2, 3)]
@@ -302,13 +302,13 @@ def test_unpaid_pack_is_not_an_exhausted_paid_pack(client):
                          group_id=school.group, starts_on=str(today), due_date=str(today + timedelta(days=6)))
     control = school.get()
     assert not control["rows"]
-    assert control["states"][school.sid]["label"] == "Очікується оплата"
+    assert control["states"][school.sid]["last"] is None
     assert school.balance() == 0
     school.pay(result["payment"]["id"], 125000)
     assert school.balance() == 4
 
 
-def test_older_debt_survives_new_receipt_and_is_counted_once(client):
+def test_older_debt_survives_new_receipt_and_is_counted_once(client, legacy_invoices):
     school = School(client)
     today = date.fromisoformat(school.get()["today"])
     old = school.post("/payments", student_id=school.sid, amount_minor=200000, due_date=str(today-timedelta(days=1)))
